@@ -37,7 +37,7 @@ The `mobile` workflow builds the same archive on every pull request to `app/` an
 3. App Store Connect -> Apps -> +: New App. Platform iOS, the name PhotoPack (it may already be taken), the same bundle id, and a SKU such as `photopack`.
 4. App Store Connect -> Users and Access -> Integrations -> App Store Connect API: create a key with the role **Admin**. Note the Key ID and the Issuer ID, and download the `.p8` file. It can only be downloaded once. (The export needs a cloud-managed distribution certificate, and only an Admin key may have Apple make one. A key with the role App Manager can do it only if it has been given access to cloud-managed distribution certificates.)
 5. GitHub -> this repository -> Settings -> Secrets and variables -> Actions: add the four secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (the whole text of the `.p8` file).
-6. To use the build, add yourself as a tester: App Store Connect -> the app -> TestFlight -> Internal Testing.
+6. To use the build, give yourself access: App Store Connect -> the app -> TestFlight -> Internal Testing -> +: make a group, add yourself (you must be a user of the account), and add the build to the group, or switch on automatic distribution so that every build goes to it. Then install the TestFlight app on the iPhone and sign in with the same Apple ID: PhotoPack appears there.
 
 ## Releasing on command
 
@@ -65,3 +65,7 @@ Start the workflow as shown at the top. The build number is the run number of th
 Features that read the camera, the photo library or the location need usage descriptions in the app (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, ...). Add them when those features are built, or the upload is refused.
 
 The app icon is a placeholder drawn in the four colours (see `DESIGN.md`). Android has no release workflow yet: the CI artifact `photopack-android-debug` is a debug app.
+
+## First upload
+
+The first upload went through on 2026-12-25: version 0.1.0, build 2, from `main`. The export reported "Upload succeeded", and the second job asked App Store Connect and got the answer that the build was processed and ready for testing. Apple also printed a warning that from April 2027 uploads need the iOS 27 SDK (see `OPEN-DECISIONS.md`). The first run (build 1) failed in the archive step, before the signing moved to the export.
