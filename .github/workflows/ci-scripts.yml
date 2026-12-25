@@ -30,6 +30,8 @@ jobs:
 
       - name: Self-tests of the release scripts
         run: |
-          bash scripts/ci/test-select-xcode.sh
-          bash scripts/ci/test-asc-credentials.sh
+          for test in scripts/ci/test-*.sh; do
+            echo "== $test"
+            bash "$test"
+          done
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
