@@ -24,7 +24,7 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 
 | Milestone | State |
 |-----------|-------|
-| Gradle project, Android app, XcodeGen project, CI for both | Done. CI builds the Android debug app and the iPhone simulator app |
+| Gradle project, Android app, XcodeGen project, CI for both | Done. CI builds the Android debug app, the iPhone simulator app and an unsigned iPhone archive, and checks the archive (iPhone only, texts included, icon, the 120 Hz key, export compliance). Never run on a phone, see `DEVICE-TEST-PLAN.md` |
 | Shell: three footer buttons, camera button, burger button and menu window | Done as placeholders, see `DESIGN.md` |
 | Theme with the four Mailpack colours | Done, with a test |
 | View modes, selection and timeline logic | Done, with tests, used by the photo overview |

@@ -18,7 +18,7 @@ The checks come first, so a mistake shows up after a minute and not after twenty
 3. The four secrets (`scripts/ci/asc-credentials.sh`): the Team ID and the Key ID must have 10 letters and digits, the Issuer ID must be a UUID, and the key must be an EC P-256 private key. A `.p8` that was pasted from Windows or a chat is repaired first (Windows line breaks, `\n` written out, everything on one line, no BEGIN and END lines, or the whole file as base64) and then checked with OpenSSL. The message says which secret is wrong and why. It never prints a secret.
 4. The app record (`scripts/ci/asc_check_app.py`): it asks App Store Connect whether an app with the bundle id exists. If App Store Connect says there is none, the run stops with the steps to create it. If the check itself fails for any other reason (the key is rejected, no network), it only warns and the build goes on, because the signing step does its own login and a mistake in this check must never block a release.
 
-After the build, `scripts/ci/check-archive.sh` looks inside the archive for the things App Store Connect refuses an upload for (bundle id, version and build number, icon, the export-compliance key, iPhone only, arm64).
+After the build, `scripts/ci/check-archive.sh` looks inside the archive for the things App Store Connect refuses an upload for (bundle id, version and build number, icon, the export-compliance key, iPhone only, arm64, the Compose resources that hold every text of the app, and the key that Compose Multiplatform needs on an iPhone with a 120 Hz screen).
 
 The same archive is built on every change to `app/` by the `mobile` workflow, only without signing, so a mistake shows up there first.
 

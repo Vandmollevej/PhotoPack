@@ -47,6 +47,9 @@ jobs:
   # One macOS job does it all: macOS runners are the scarce ones, and several jobs waiting for one would only
   # make GitHub give up ("The job was not acquired by Runner of type hosted").
   ios:
+    # Not on a push to main: that would repeat the pull request's run on the same files, and macOS runners are the scarce ones.
+    # To check main: gh workflow run mobile.yml --ref main
+    if: github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 75
     steps:
