@@ -5,15 +5,24 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "scripts/ci/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "app/**"
+      - "scripts/ci/**"
       - ".github/workflows/mobile.yml"
+  # To run it again on a commit, for example when GitHub could not find a macOS runner in time:
+  #   gh workflow run mobile.yml --ref main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -35,10 +44,26 @@ jobs:
           name: photopack-android-debug
           path: app/androidApp/build/outputs/apk/debug/*.apk
 
+  # One macOS job does it all: macOS runners are the scarce ones, and several jobs waiting for one would only
+  # make GitHub give up ("The job was not acquired by Runner of type hosted").
   ios:
+    # Not on a push to main: that would repeat the pull request's run on the same files, and macOS runners are the scarce ones.
+    # To check main: gh workflow run mobile.yml --ref main
+    if: github.event_name != 'push'
     runs-on: macos-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode 26 or newer
+        run: bash scripts/ci/select-xcode.sh
+
+      # The release scripts run on macOS too, where the tools (sed, awk, openssl) differ from Linux.
+      - name: Test the release scripts on macOS
+        run: |
+          bash scripts/ci/test-select-xcode.sh
+          bash scripts/ci/test-asc-credentials.sh
+          python3 -m unittest discover -s scripts/ci -p 'test_*.py'
 
       - uses: actions/setup-java@v4
         with:
@@ -47,16 +72,35 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build the Kotlin framework for the simulator
+      - name: Build the Kotlin frameworks (simulator and iPhone)
         working-directory: app
         run: |
           chmod +x ./gradlew
-          ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+          ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 :shared:linkReleaseFrameworkIosArm64
 
-      - name: Build the Xcode project (simulator, no signing)
+      - name: Generate the Xcode project
         working-directory: app/iosApp
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
+
+      - name: Build the app for the simulator
+        working-directory: app/iosApp
+        run: |
           xcodebuild -project PhotoPack.xcodeproj -scheme PhotoPack -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+      # The same archive as the TestFlight build, only without signing, so a mistake shows up here and not at
+      # the first upload.
+      - name: Archive the app for iPhone (no signing)
+        working-directory: app/iosApp
+        run: |
+          xcodebuild archive -project PhotoPack.xcodeproj -scheme PhotoPack -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/PhotoPack-unsigned.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Check the archive
+        run: |
+          bundle_id=$(sed -n 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *//p' app/iosApp/project.yml | head -n 1)
+          bash scripts/ci/check-archive.sh "$RUNNER_TEMP/PhotoPack-unsigned.xcarchive" "$bundle_id"
