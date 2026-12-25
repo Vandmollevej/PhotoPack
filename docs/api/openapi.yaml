@@ -4,10 +4,15 @@ info:
   version: 0.1.0
   description: |
     The HTTP API of the PhotoPack server (a native Synology package).
-    Draft contract for the first version. Access follows the DSM permissions of the logged-in user;
+    Draft contract for the first version. There is no login here: the user logs in at DSM (SYNO.API.Auth, see
+    docs/OPEN-DECISIONS.md), and every request to this API carries the session that DSM gave. The server asks DSM who it
+    belongs to, and what that user may do in each folder. Access follows the DSM permissions of the logged-in user;
     PhotoPack is only a layer on top of the shared folders.
 servers:
-  - url: /api/v1
+  - url: "{base}/api/v1"
+    description: Behind DSM's own web server the base is /photopack (the package puts it there). Reached directly on the NAS, the base is empty.
+    variables:
+      base: { default: /photopack }
 tags:
   - name: auth
   - name: folders
@@ -18,7 +23,7 @@ tags:
   - name: settings
   - name: setup
 security:
-  - bearerAuth: []
+  - dsmSession: []
 paths:
   /info:
     get:
@@ -37,36 +42,6 @@ paths:
                   name: { type: string, example: PhotoPack }
                   version: { type: string, example: 0.1.0-0001 }
                   api: { type: string, example: v1 }
-  /auth/login:
-    post:
-      tags: [auth]
-      summary: Log in with a DSM account
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [username, password]
-              properties:
-                username: { type: string }
-                password: { type: string, format: password }
-      responses:
-        "200":
-          description: Logged in
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Session"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-  /auth/logout:
-    post:
-      tags: [auth]
-      summary: End the session
-      responses:
-        "204": { description: Logged out }
   /me:
     get:
       tags: [auth]
@@ -542,9 +517,15 @@ paths:
                 $ref: "#/components/schemas/SetupState"
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
+    dsmSession:
+      type: apiKey
+      in: cookie
+      name: id
+      description: |
+        The session that DSM gave the user at login (SYNO.API.Auth, with format=sid), sent as the cookie `id`.
+        When DSM also gave a token against cross-site requests (synotoken), it is sent as the header X-SYNO-TOKEN.
+        The session is never read from the address. Without a good session the answer is 401, and when DSM cannot be
+        asked it is 503.
   parameters:
     FolderId:
       name: folderId
@@ -578,13 +559,6 @@ components:
       required: [error]
       properties:
         error: { type: string }
-    Session:
-      type: object
-      required: [token, expires_at, user]
-      properties:
-        token: { type: string }
-        expires_at: { type: string, format: date-time }
-        user: { $ref: "#/components/schemas/User" }
     User:
       type: object
       required: [id, name, is_admin]

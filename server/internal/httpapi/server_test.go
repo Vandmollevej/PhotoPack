@@ -16,7 +16,7 @@ import (
 )
 
 func newPlain() http.Handler {
-	return New(config.Config{Addr: ":0", DataDir: "."}, Deps{}).Handler()
+	return New(config.Config{Addr: "127.0.0.1:0", DataDir: "."}, Deps{}).Handler()
 }
 
 func get(h http.Handler, path string, user string) *httptest.ResponseRecorder {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
+	"github.com/Vandmollevej/PhotoPack/server/internal/dsm"
 	"github.com/Vandmollevej/PhotoPack/server/internal/httpapi"
 	"github.com/Vandmollevej/PhotoPack/server/internal/scan"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
@@ -49,11 +50,19 @@ func main() {
 	scanner := scan.New(ctx, st)
 	go scanner.Run(cfg.ScanInterval)
 
-	// The DSM authenticator and permission provider are not written yet (they need a real DSM, see
-	// docs/NAS-TEST-PLAN.md), so the API answers 503 instead of ever running open.
+	// Who is calling, and what that person may do, is asked of DSM on this NAS (see docs/OPEN-DECISIONS.md). Without DSM's
+	// program for it on this machine nobody can log in, and the API answers 503 instead of ever running open.
+	deps := httpapi.Deps{Store: st, Scanner: scanner}
+	if _, err := os.Stat(cfg.AuthCGI); err == nil {
+		deps.Auth = dsm.NewAuthenticator(dsm.CGIRunner{Path: cfg.AuthCGI}, dsm.OSGroups, dsm.Options{AdminGroup: cfg.AdminGroup})
+		deps.Access = dsm.NewFileStation(cfg.DSMURL, st, dsm.FileStationOptions{})
+		log.Printf("DSM login: on (%s, rights from %s)", cfg.AuthCGI, cfg.DSMURL)
+	} else {
+		log.Printf("DSM login: off, because %s is not on this machine, so the API stays closed", cfg.AuthCGI)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg, httpapi.Deps{Store: st, Scanner: scanner}).Handler(),
+		Handler:           httpapi.New(cfg, deps).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

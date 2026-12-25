@@ -42,7 +42,20 @@ jobs:
       - name: Assemble the .spk
         run: sh spk/build-spk.sh build/tree build/out "$VERSION"
 
+      - name: Look inside the .spk
+        run: sh spk/check-spk.sh build/out/*.spk
+
       - uses: actions/upload-artifact@v4
         with:
           name: photopack-spk
           path: build/out/*.spk
+
+  nginx:
+    # The nginx file of the package is tried with a real nginx: it must be accepted inside a server block, hand
+    # /photopack/ on to the server as /, and pass on the address of the caller. How DSM's own configuration treats the
+    # file is only found out on a real NAS.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the nginx file of the package
+        run: sh spk/test-nginx.sh

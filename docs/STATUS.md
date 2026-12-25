@@ -1,6 +1,6 @@
 # Status
 
-What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has been installed on a real NAS or run on a real phone yet.
+What exists, what is checked, and what is next. Updated 2026-12-26. Nothing has been installed on a real NAS or run on a real phone yet.
 
 ## Server (`server/`, `spk/`)
 
@@ -12,13 +12,14 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | Access rules (`access`) | Done: the four rights, test fake and a permission matrix for a private folder |
 | Photo and Live Photo grouping (`media`) | Done |
 | Index in SQLite (`store`) and folder scanner with EXIF dates (`indexer`) | Done, with tests |
-| Folder and photo listing (`/api/v1/folders`, `/api/v1/photos`) with permission filtering | Done and tested against the private folder case; closed (503) until a DSM login exists |
+| Folder and photo listing (`/api/v1/folders`, `/api/v1/photos`) with permission filtering | Done and tested against the private folder case, also with the DSM login and rights code below |
 | EXIF reader (`exif`: date and orientation) and thumbnails (`thumb`: upright, square or original shape, JPEG, PNG, GIF, WebP, TIFF) | Done, with tests |
 | `GET /api/v1/photos/{id}/thumbnail`, `/original` (with ranges) and `/live`, checked against the same rights, with kept thumbnails | Done and tested, including a guest asking for the private folder |
 | HEIC and video thumbnails | Not started (need a HEIC decoder and ffmpeg) |
 | Attach a folder through the API (administrators only), choose a folder, and read the folders in the background (when attached, on request and every 15 minutes, with unchanged files skipped) | Done, with tests, including that an administrator sees no photos without a grant from DSM |
-| Upload, the DSM login and the DSM permission provider | Next (the last two need a real DSM 7.4) |
-| DSM permission provider (File Station with the user's session) | Needs a real DSM 7.4, see `NAS-TEST-PLAN.md` |
+| Upload | Next |
+| DSM login check (`authenticate.cgi` with the session of the app), `/api/v1/me`, and the rights from DSM (File Station asked with the user's own session), failing closed | Done and tested against made-up answers from DSM, including the private folder, a DSM that is down and an administrator without a grant. Not tried on a real DSM 7.4, see `NAS-TEST-PLAN.md` |
+| HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself) | The nginx file is tested with a real nginx in CI. Not tried on a real DSM, see `NAS-TEST-PLAN.md` |
 | Recycle bin, sharing, Public folder | Not started |
 
 ## Mobile app (`app/`)
