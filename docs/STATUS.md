@@ -24,7 +24,7 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | Gradle project, Android app, XcodeGen project, CI for both | Done. CI builds the Android debug app and the iPhone simulator app |
 | Shell: three footer buttons, camera button, burger button and menu window | Done as placeholders, see `DESIGN.md` |
 | Theme with the four Mailpack colours | Done, with a test |
-| View modes, selection and timeline logic | Done, with tests, not shown on screens yet |
+| View modes, selection and timeline logic | Done, with tests, used by the photo overview |
 | Photo overview with the four views and marking (demo photos) | Done, compiles in CI, not run on a phone |
 | Full screen view, footer editing, setup guide | Next |
 | TestFlight workflow (manual, untested) | Written, needs the Apple app and four secrets, see `TESTFLIGHT.md` |
