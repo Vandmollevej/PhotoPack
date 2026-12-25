@@ -1,6 +1,7 @@
 # iPhone app project. Generate the Xcode project with `xcodegen generate` (brew install xcodegen);
 # PhotoPack.xcodeproj is not committed. The screens come from the shared Kotlin framework (app/shared),
-# which must be built first: `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64`.
+# which must be built first: `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64` for the simulator, and
+# `./gradlew :shared:linkReleaseFrameworkIosArm64` for an iPhone (a Release build or an archive).
 name: PhotoPack
 options:
   bundleIdPrefix: io.github.vandmollevej
@@ -25,10 +26,18 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: PhotoPack
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework $(SRCROOT)/../shared/build/bin/iosArm64/debugFramework $(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework"
         OTHER_LDFLAGS: "$(inherited) -framework Shared"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         # The Kotlin framework is built for the arm64 simulator only, so Xcode must not also build an Intel slice.
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        # Where the Kotlin framework is: exactly one place for each kind of build. They must never be listed
+        # together, because the linker takes the first Shared.framework it finds, and a simulator framework
+        # cannot be linked into a build for an iPhone.
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework"
+      configs:
+        Debug:
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/../shared/build/bin/iosArm64/debugFramework"
+        Release:
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework"
