@@ -18,7 +18,7 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | HEIC and video thumbnails | Not started (need a HEIC decoder and ffmpeg) |
 | Attach a folder through the API (admin) and scan it on a schedule | Next |
 | DSM permission provider (File Station with the user's session) | Needs a real DSM 7.4, see `NAS-TEST-PLAN.md` |
-| Thumbnails, upload, recycle bin, sharing, Public folder | Not started |
+| Upload, recycle bin, sharing, Public folder | Not started |
 
 ## Mobile app (`app/`)
 
