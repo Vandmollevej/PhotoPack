@@ -3,6 +3,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -11,7 +13,8 @@ import (
 
 // Config holds the runtime settings.
 type Config struct {
-	// Addr is the listen address, for example ":8765".
+	// Addr is the listen address, for example "127.0.0.1:8765". It is the NAS itself by default: DSM's own web server
+	// is the front (see docs/OPEN-DECISIONS.md), and nothing here speaks plain HTTP to the network.
 	Addr string
 	// DataDir is where the database and caches live (the package "var" folder on DSM).
 	DataDir string
@@ -20,22 +23,41 @@ type Config struct {
 	AllowedRoots []string
 	// ScanInterval is how often every attached folder is read again.
 	ScanInterval time.Duration
+	// DSMURL is where DSM's own web API answers on this NAS. It is only ever used from the NAS itself.
+	DSMURL string
+	// AuthCGI is DSM's program that tells who a login belongs to. Without it on this machine, nobody can log in.
+	AuthCGI string
+	// AdminGroup is the DSM group whose members are administrators.
+	AdminGroup string
 }
 
 // FromEnv reads the settings from environment variables. getenv is injected so tests need no real environment.
 func FromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Addr:         ":8765",
+		Addr:         "127.0.0.1:8765",
 		DataDir:      "./data",
 		AllowedRoots: []string{"/volume1", "/volume2", "/volume3", "/volume4"},
 		ScanInterval: 15 * time.Minute,
+		DSMURL:       "http://127.0.0.1:5000",
+		AuthCGI:      "/usr/syno/synoman/webman/modules/authenticate.cgi",
+		AdminGroup:   "administrators",
 	}
 	if p := getenv("PHOTOPACK_PORT"); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
 			return Config{}, fmt.Errorf("PHOTOPACK_PORT must be a port number, got %q", p)
 		}
-		cfg.Addr = ":" + p
+		cfg.Addr = "127.0.0.1:" + p
+	}
+	if l := getenv("PHOTOPACK_LISTEN"); l != "" {
+		host, port, err := net.SplitHostPort(l)
+		if err != nil || host == "" {
+			return Config{}, fmt.Errorf("PHOTOPACK_LISTEN must be an address like 127.0.0.1:8765, got %q", l)
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return Config{}, fmt.Errorf("PHOTOPACK_LISTEN must end in a port number, got %q", l)
+		}
+		cfg.Addr = l
 	}
 	if d := getenv("PHOTOPACK_DATA_DIR"); d != "" {
 		cfg.DataDir = d
@@ -63,6 +85,26 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("PHOTOPACK_SCAN_MINUTES must be a number of minutes from 1 to 1440, got %q", m)
 		}
 		cfg.ScanInterval = time.Duration(n) * time.Minute
+	}
+	if u := getenv("PHOTOPACK_DSM_URL"); u != "" {
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || (parsed.Path != "" && parsed.Path != "/") {
+			return Config{}, fmt.Errorf("PHOTOPACK_DSM_URL must be an address like http://127.0.0.1:5000, got %q", u)
+		}
+		// The session of a user is sent there, so it must be this NAS.
+		if ip := net.ParseIP(parsed.Hostname()); (ip == nil || !ip.IsLoopback()) && parsed.Hostname() != "localhost" {
+			return Config{}, fmt.Errorf("PHOTOPACK_DSM_URL must be on this NAS (127.0.0.1 or localhost), got %q", u)
+		}
+		cfg.DSMURL = strings.TrimSuffix(u, "/")
+	}
+	if c := getenv("PHOTOPACK_AUTH_CGI"); c != "" {
+		if !filepath.IsAbs(c) {
+			return Config{}, fmt.Errorf("PHOTOPACK_AUTH_CGI must be an absolute path, got %q", c)
+		}
+		cfg.AuthCGI = filepath.Clean(c)
+	}
+	if g := strings.TrimSpace(getenv("PHOTOPACK_ADMIN_GROUP")); g != "" {
+		cfg.AdminGroup = g
 	}
 	return cfg, nil
 }

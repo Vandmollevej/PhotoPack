@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /api/v1/info", s.info)
+	mux.HandleFunc("GET /api/v1/me", s.withUser(s.me))
 	mux.HandleFunc("GET /api/v1/folders", s.withUser(s.folders))
 	mux.HandleFunc("POST /api/v1/folders", s.withUser(s.attachFolder))
 	mux.HandleFunc("POST /api/v1/folders/{id}/scan", s.withUser(s.scanFolder))
@@ -91,6 +92,10 @@ func (s *Server) withUser(h userHandler) http.HandlerFunc {
 			return
 		}
 		u, err := s.deps.Auth.Authenticate(r)
+		if errors.Is(err, access.ErrAuthUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "could not check the login")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "not logged in")
 			return
@@ -146,6 +151,22 @@ func toPhotoJSON(p store.Photo) photoJSON {
 		TakenAt: p.TakenAt.UTC().Format(time.RFC3339), Media: p.Media,
 		Width: p.Width, Height: p.Height, Tags: []string{}, Synced: true,
 	}
+}
+
+type userJSON struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	IsAdmin bool     `json:"is_admin"`
+	Groups  []string `json:"groups"`
+}
+
+// me tells the app who is logged in, and so whether to show the setup of PhotoPack. It never hands back the session.
+func (s *Server) me(w http.ResponseWriter, _ *http.Request, u access.User) {
+	groups := u.Groups
+	if groups == nil {
+		groups = []string{}
+	}
+	writeJSON(w, http.StatusOK, userJSON{ID: u.ID, Name: u.Name, IsAdmin: u.Admin, Groups: groups})
 }
 
 // visibleFolders returns the attached folders the user may read, with the user's rights.

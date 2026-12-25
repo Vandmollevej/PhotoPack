@@ -14,6 +14,8 @@ cp -a "$TREE/." "$W/pkg/"
 mkdir -p "$W/pkg/ui"
 cp -a "$HERE/package/spk/ui/." "$W/pkg/ui/"
 cp "$HERE/package/spk/PACKAGE_ICON_256.PNG" "$W/pkg/ui/PACKAGE_ICON_256.PNG"
+mkdir -p "$W/pkg/nginx"
+cp "$HERE/package/nginx/photopack-dsm.conf" "$W/pkg/nginx/photopack-dsm.conf"
 chmod 755 "$W"/pkg/bin/* 2>/dev/null || true
 ( cd "$W/pkg" && tar -czf "$W/package.tgz" $(ls -A) )
 EXTRACT=$(du -sk "$W/pkg" | cut -f1)

@@ -15,11 +15,26 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != ":8765" || cfg.DataDir != "./data" || cfg.ScanInterval != 15*time.Minute {
+	if cfg.Addr != "127.0.0.1:8765" || cfg.DataDir != "./data" || cfg.ScanInterval != 15*time.Minute {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if !reflect.DeepEqual(cfg.AllowedRoots, []string{"/volume1", "/volume2", "/volume3", "/volume4"}) {
 		t.Fatalf("unexpected roots: %v", cfg.AllowedRoots)
+	}
+	if cfg.DSMURL != "http://127.0.0.1:5000" || cfg.AdminGroup != "administrators" ||
+		cfg.AuthCGI != "/usr/syno/synoman/webman/modules/authenticate.cgi" {
+		t.Fatalf("unexpected DSM defaults: %+v", cfg)
+	}
+}
+
+func TestTheServerOnlyListensOnThisNasUnlessToldOtherwise(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{"PHOTOPACK_PORT": "9000"}))
+	if err != nil || cfg.Addr != "127.0.0.1:9000" {
+		t.Fatalf("a port alone keeps the loopback address: %+v %v", cfg, err)
+	}
+	cfg, err = FromEnv(env(map[string]string{"PHOTOPACK_PORT": "9000", "PHOTOPACK_LISTEN": "0.0.0.0:9100"}))
+	if err != nil || cfg.Addr != "0.0.0.0:9100" {
+		t.Fatalf("an address is used as it is: %+v %v", cfg, err)
 	}
 }
 
@@ -29,29 +44,43 @@ func TestOverrides(t *testing.T) {
 		"PHOTOPACK_DATA_DIR":      "/var/x",
 		"PHOTOPACK_ALLOWED_ROOTS": "/data/one: /data/two/ :",
 		"PHOTOPACK_SCAN_MINUTES":  "5",
+		"PHOTOPACK_DSM_URL":       "http://localhost:5000/",
+		"PHOTOPACK_AUTH_CGI":      "/opt/auth/authenticate.cgi",
+		"PHOTOPACK_ADMIN_GROUP":   " admins ",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != ":9000" || cfg.DataDir != "/var/x" || cfg.ScanInterval != 5*time.Minute {
+	if cfg.Addr != "127.0.0.1:9000" || cfg.DataDir != "/var/x" || cfg.ScanInterval != 5*time.Minute {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 	if !reflect.DeepEqual(cfg.AllowedRoots, []string{"/data/one", "/data/two"}) {
 		t.Fatalf("unexpected roots: %v", cfg.AllowedRoots)
 	}
+	if cfg.DSMURL != "http://localhost:5000" || cfg.AuthCGI != "/opt/auth/authenticate.cgi" || cfg.AdminGroup != "admins" {
+		t.Fatalf("unexpected DSM settings: %+v", cfg)
+	}
 }
 
 func TestInvalidValues(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
-		"port is not a number":       {"PHOTOPACK_PORT": "abc"},
-		"port zero":                  {"PHOTOPACK_PORT": "0"},
-		"port too big":               {"PHOTOPACK_PORT": "70000"},
-		"port negative":              {"PHOTOPACK_PORT": "-1"},
-		"relative root":              {"PHOTOPACK_ALLOWED_ROOTS": "volume1"},
-		"only separators":            {"PHOTOPACK_ALLOWED_ROOTS": ":: :"},
-		"scan interval is no number": {"PHOTOPACK_SCAN_MINUTES": "often"},
-		"scan interval zero":         {"PHOTOPACK_SCAN_MINUTES": "0"},
-		"scan interval too long":     {"PHOTOPACK_SCAN_MINUTES": "1441"},
+		"port is not a number":        {"PHOTOPACK_PORT": "abc"},
+		"port zero":                   {"PHOTOPACK_PORT": "0"},
+		"port too big":                {"PHOTOPACK_PORT": "70000"},
+		"port negative":               {"PHOTOPACK_PORT": "-1"},
+		"listen without a port":       {"PHOTOPACK_LISTEN": "127.0.0.1"},
+		"listen without a host":       {"PHOTOPACK_LISTEN": ":8765"},
+		"listen with a bad port":      {"PHOTOPACK_LISTEN": "127.0.0.1:99999"},
+		"relative root":               {"PHOTOPACK_ALLOWED_ROOTS": "volume1"},
+		"only separators":             {"PHOTOPACK_ALLOWED_ROOTS": ":: :"},
+		"scan interval is no number":  {"PHOTOPACK_SCAN_MINUTES": "often"},
+		"scan interval zero":          {"PHOTOPACK_SCAN_MINUTES": "0"},
+		"scan interval too long":      {"PHOTOPACK_SCAN_MINUTES": "1441"},
+		"DSM address is not an URL":   {"PHOTOPACK_DSM_URL": "dsm"},
+		"DSM address with a path":     {"PHOTOPACK_DSM_URL": "http://127.0.0.1:5000/webapi"},
+		"DSM address is another host": {"PHOTOPACK_DSM_URL": "http://nas.example.net:5000"},
+		"DSM address is another IP":   {"PHOTOPACK_DSM_URL": "http://192.0.2.10:5000"},
+		"login program is relative":   {"PHOTOPACK_AUTH_CGI": "authenticate.cgi"},
 	} {
 		if _, err := FromEnv(env(vars)); err == nil {
 			t.Errorf("%s was accepted", name)
