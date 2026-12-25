@@ -1,0 +1,31 @@
+# Status
+
+What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has been installed on a real NAS or run on a real phone yet.
+
+## Server (`server/`, `spk/`)
+
+| Milestone | State |
+|-----------|-------|
+| Skeleton, `.spk` build and CI | Done. CI builds `PhotoPack-<version>.spk` on every change |
+| API contract `docs/api/openapi.yaml` | Done as a draft, validated |
+| Safe file opening (`pathsafe`) | Done, with symlink and `..` tests |
+| Access rules (`access`) | Done: the four rights, test fake and a permission matrix for a private folder |
+| Photo and Live Photo grouping (`media`) | Done |
+| Attach folders and index them in SQLite | Next |
+| DSM permission provider (File Station with the user's session) | Needs a real DSM 7.4, see `NAS-TEST-PLAN.md` |
+| Thumbnails, upload, recycle bin, sharing, Public folder | Not started |
+
+## Mobile app (`app/`)
+
+| Milestone | State |
+|-----------|-------|
+| Gradle project, Android app, XcodeGen project, CI for both | Done. CI builds the Android debug app and the iPhone simulator app |
+| Shell: three footer buttons, camera button, burger button and menu window | Done as placeholders, see `DESIGN.md` |
+| Theme with the four Mailpack colours | Done, with a test |
+| View modes, selection and timeline logic | Done, with tests, not shown on screens yet |
+| Photo overview screen, full screen view, footer editing, setup guide | Next |
+| Network layer, sync, removal from the phone | Not started |
+
+## Not started
+
+Face recognition, bulk renaming with log and rollback, geotag tools, widgets. The full list of requirements is kept by the owner; the decisions made without asking are in `OPEN-DECISIONS.md`.
