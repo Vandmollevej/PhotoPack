@@ -18,3 +18,11 @@ Nothing in the apps has been run on a real phone yet. CI only compiles the Andro
 - Sync of originals with metadata, and removal from the phone (iOS always asks for confirmation; Android can be fully automatic with the "Media management apps" access).
 - Long press to select photos and to edit the footer, with vibration.
 - Camera: photos taken in the app stay in the app.
+
+## First launch of the TestFlight build (on a real iPhone, ideally one with a 120 Hz screen)
+
+CI can only look inside the archive. Nothing has been run on a phone yet, so the first thing to check is that the app starts.
+
+1. The app opens without stopping. (A crash at start on a Pro model of the iPhone would mean the key `CADisableMinimumFrameDurationOnPhone` is missing.)
+2. The three buttons say Photos, Albums and Delte, and the burger menu shows its texts. (Empty or missing texts would mean the Compose resources were not copied into the app.)
+3. Hold a finger on a photo frame: it is marked, and a plus appears above the buttons. The button at the top right steps through the four views.
