@@ -31,7 +31,7 @@ The first version of the shell uses simple placeholders. Replace them when the o
 
 ## Photo overview placeholders
 
-- Each photo is drawn as an empty frame in the edge colour, in its real shape, until pictures are loaded from a server. A marked photo gets a 3 dp blue border.
+- Each photo is drawn as an empty frame in the edge colour, in its real shape, until its thumbnail has come from the server, and stays an empty frame when the server has none (a video, a format it cannot read). The thumbnail fills the frame (cropped to fit). A marked photo gets a 3 dp blue border.
 - Sections are one per day, with the date as plain brown text. Three columns, 4 dp between the frames; one column in the detail view.
 - The view button at the top right is a pill with the name of the current view (Squares, Actual size, Adapted, Detail). No icon design exists yet.
 - The plus above the footer buttons is a bare blue "+" without background, as wide and high as a footer button. It has no action yet.
@@ -44,3 +44,10 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - Messages are one plain sentence per case, with no error numbers (a wrong password, a blocked address, a code that is required or wrong, two-step verification that DSM demands but the user has not set up, a server that cannot be found).
 - Log out is a plain text line at the end of the list in the menu window, as a placeholder until Settings exists.
 - The login uses the platform's standard text fields with the four colours (a blue frame when a field is in use, the edge colour otherwise, brown text) and one pill-shaped button like the footer buttons. Messages are brown text and nothing else: there is no red.
+
+## Photos from the server placeholders
+
+- While the photos are being read, the Photos tab shows the plain brown line "Loading photos…" in the middle. When the user has no folder, or the folders hold no photos, it says that in one plain brown sentence instead.
+- When something goes wrong (the server cannot be reached, PhotoPack is not installed or not running on the NAS, DSM could not check the login), the Photos tab says what in one plain brown sentence in the middle, and has the pill button "Try again" below it. The sentence is never empty and never looks like a library without photos.
+- When the failure comes after photos have already arrived, they stay, and the same sentence and button are shown above them, to the left of the view button.
+- The buttons use the pill of the footer buttons (blue, cream text), as the login button does. Nothing new in colour, size or shape.

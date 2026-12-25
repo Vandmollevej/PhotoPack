@@ -7,15 +7,21 @@ import io.github.vandmollevej.photopack.resources.problem_certificate
 import io.github.vandmollevej.photopack.resources.problem_code_required
 import io.github.vandmollevej.photopack.resources.problem_dsm_error
 import io.github.vandmollevej.photopack.resources.problem_ip_blocked
+import io.github.vandmollevej.photopack.resources.problem_login_check_failed
 import io.github.vandmollevej.photopack.resources.problem_no_direct_route
 import io.github.vandmollevej.photopack.resources.problem_no_permission
 import io.github.vandmollevej.photopack.resources.problem_not_dsm
 import io.github.vandmollevej.photopack.resources.problem_password_expired
 import io.github.vandmollevej.photopack.resources.problem_password_must_change
+import io.github.vandmollevej.photopack.resources.problem_photopack_down
+import io.github.vandmollevej.photopack.resources.problem_photopack_missing
 import io.github.vandmollevej.photopack.resources.problem_quickconnect_not_found
 import io.github.vandmollevej.photopack.resources.problem_server_empty
+import io.github.vandmollevej.photopack.resources.problem_server_failed
 import io.github.vandmollevej.photopack.resources.problem_server_invalid
 import io.github.vandmollevej.photopack.resources.problem_server_plain_http
+import io.github.vandmollevej.photopack.resources.problem_server_version
+import io.github.vandmollevej.photopack.resources.problem_session_ended
 import io.github.vandmollevej.photopack.resources.problem_two_step_enforced
 import io.github.vandmollevej.photopack.resources.problem_unexpected
 import io.github.vandmollevej.photopack.resources.problem_unreachable
@@ -23,7 +29,7 @@ import io.github.vandmollevej.photopack.resources.problem_wrong_code
 import io.github.vandmollevej.photopack.resources.problem_wrong_credentials
 import org.jetbrains.compose.resources.StringResource
 
-/** The one plain sentence that tells the user what went wrong. There is one for every [Problem]. */
+/** The one plain sentence that tells the user what went wrong. There is one for every [Problem]. Used by the login and by the library. */
 internal fun Problem.sentence(): StringResource = when (this) {
     Problem.ServerEmpty -> Res.string.problem_server_empty
     Problem.ServerPlainHttp -> Res.string.problem_server_plain_http
@@ -42,6 +48,12 @@ internal fun Problem.sentence(): StringResource = when (this) {
     Problem.IpBlocked -> Res.string.problem_ip_blocked
     Problem.PasswordExpired -> Res.string.problem_password_expired
     Problem.PasswordMustChange -> Res.string.problem_password_must_change
+    Problem.SessionEnded -> Res.string.problem_session_ended
+    Problem.PhotoPackMissing -> Res.string.problem_photopack_missing
+    Problem.PhotoPackDown -> Res.string.problem_photopack_down
+    Problem.LoginCheckFailed -> Res.string.problem_login_check_failed
+    Problem.ServerFailed -> Res.string.problem_server_failed
+    Problem.ServerVersion -> Res.string.problem_server_version
     Problem.DsmError -> Res.string.problem_dsm_error
     Problem.Unexpected -> Res.string.problem_unexpected
 }

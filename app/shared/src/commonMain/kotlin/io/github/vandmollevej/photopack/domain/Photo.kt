@@ -12,12 +12,3 @@ data class Photo(
     val height: Int = 0,
     val isScreenshot: Boolean = false,
 )
-
-/** Where the app gets its photos from. The server client implements this; tests and previews use a fake. */
-interface PhotoRepository {
-    suspend fun photos(): List<Photo>
-}
-
-class FakePhotoRepository(private val items: List<Photo>) : PhotoRepository {
-    override suspend fun photos(): List<Photo> = items
-}

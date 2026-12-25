@@ -7,13 +7,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import io.github.vandmollevej.photopack.library.LibraryController
+import io.github.vandmollevej.photopack.library.ThumbnailLoader
 import io.github.vandmollevej.photopack.net.LoginController
 import io.github.vandmollevej.photopack.net.LoginPhase
+import io.github.vandmollevej.photopack.net.PhotoPackApi
 import io.github.vandmollevej.photopack.net.SecureStore
 import io.github.vandmollevej.photopack.net.createHttpClient
 import io.github.vandmollevej.photopack.theme.PhotoPackTheme
 import io.github.vandmollevej.photopack.ui.AppShell
 import io.github.vandmollevej.photopack.ui.LoginScreen
+import io.github.vandmollevej.photopack.ui.decodeImage
+import io.github.vandmollevej.photopack.ui.memoryBytes
 
 /**
  * The root of the app, shared by Android and iPhone. It shows the login until DSM has accepted it, then the app.
@@ -29,8 +35,19 @@ fun App(secureStore: SecureStore) {
         LaunchedEffect(controller) { controller.start() }
         val state by controller.state.collectAsState()
 
-        if (state.phase == LoginPhase.LoggedIn) {
-            AppShell(onLogout = controller::logout)
+        val session = state.session
+        if (state.phase == LoginPhase.LoggedIn && session != null) {
+            // A new login (the first, or after DSM has ended the old one) is a new session, and so a new library.
+            val api = remember(session) { PhotoPackApi(http, session) }
+            val library = remember(api) { LibraryController(api, scope, onSessionEnded = controller::start) }
+            val thumbnails = remember(api) {
+                ThumbnailLoader<ImageBitmap>(api, decode = ::decodeImage, weigh = ImageBitmap::memoryBytes)
+            }
+            DisposableEffect(library) {
+                library.start()
+                onDispose { library.stop() }
+            }
+            AppShell(library = library, thumbnails = thumbnails, onLogout = controller::logout)
         } else {
             LoginScreen(state, onChange = controller::update, onSubmit = controller::submit)
         }

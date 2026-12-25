@@ -13,10 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,19 +25,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.vandmollevej.photopack.domain.FakePhotoRepository
-import io.github.vandmollevej.photopack.domain.Photo
 import io.github.vandmollevej.photopack.domain.Selection
 import io.github.vandmollevej.photopack.domain.ViewMode
-import io.github.vandmollevej.photopack.domain.samplePhotos
+import io.github.vandmollevej.photopack.library.LibraryController
+import io.github.vandmollevej.photopack.library.LibraryPhase
+import io.github.vandmollevej.photopack.library.LibraryState
+import io.github.vandmollevej.photopack.library.ThumbnailLoader
+import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.resources.Res
 import io.github.vandmollevej.photopack.resources.camera
 import io.github.vandmollevej.photopack.resources.empty_screen
+import io.github.vandmollevej.photopack.resources.library_empty
+import io.github.vandmollevej.photopack.resources.library_loading
+import io.github.vandmollevej.photopack.resources.library_no_folders
+import io.github.vandmollevej.photopack.resources.library_retry
 import io.github.vandmollevej.photopack.resources.menu
 import io.github.vandmollevej.photopack.resources.menu_face_training
 import io.github.vandmollevej.photopack.resources.menu_geotags
@@ -77,28 +86,33 @@ private enum class Tab(val title: StringResource) {
  * so the buttons stay visible), and a plus above the buttons while photos are marked (requirements R38, R44, R65).
  */
 @Composable
-fun AppShell(onLogout: () -> Unit = {}) {
+fun AppShell(library: LibraryController, thumbnails: ThumbnailLoader<ImageBitmap>, onLogout: () -> Unit = {}) {
     var selected by remember { mutableStateOf(Tab.Photos) }
     var menuOpen by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(ViewMode.Squares) }
     var selection by remember { mutableStateOf(Selection()) }
-    var photos by remember { mutableStateOf(emptyList<Photo>()) }
-
-    // Demo photos until the app talks to a server.
-    val repository = remember { FakePhotoRepository(samplePhotos()) }
-    LaunchedEffect(repository) { photos = repository.photos() }
+    val state by library.state.collectAsState()
 
     Box(Modifier.fillMaxSize().background(PhotoPackColors.Cream)) {
         if (selected == Tab.Photos) {
-            PhotoOverview(
-                photos = photos,
-                mode = mode,
-                selection = selection,
-                onSelectionChange = { selection = it },
-                bottomPadding = FooterHeight,
-                modifier = Modifier.padding(top = 64.dp),
-            )
-            ViewModeButton(mode, onClick = { mode = mode.next() }, modifier = Modifier.align(Alignment.TopEnd).padding(EdgePadding))
+            if (state.photos.isNotEmpty()) {
+                PhotoOverview(
+                    photos = state.photos,
+                    mode = mode,
+                    selection = selection,
+                    onSelectionChange = { selection = it },
+                    thumbnails = thumbnails,
+                    bottomPadding = FooterHeight,
+                    modifier = Modifier.padding(top = 64.dp),
+                )
+                ViewModeButton(mode, onClick = { mode = mode.next() }, modifier = Modifier.align(Alignment.TopEnd).padding(EdgePadding))
+                // The photos that came before a failure stay, and the failure is said above them.
+                if (state.phase == LibraryPhase.Failed) {
+                    LibraryMessage(state, onRetry = library::retry, modifier = Modifier.align(Alignment.TopStart).padding(EdgePadding).padding(end = 150.dp))
+                }
+            } else {
+                LibraryMessage(state, onRetry = library::retry, modifier = Modifier.align(Alignment.Center).padding(EdgePadding))
+            }
         } else {
             Box(Modifier.align(Alignment.Center)) {
                 Text(stringResource(Res.string.empty_screen), color = PhotoPackColors.Brown)
@@ -123,6 +137,31 @@ fun AppShell(onLogout: () -> Unit = {}) {
         }
 
         CameraButton(Modifier.align(Alignment.BottomEnd).padding(EdgePadding), onClick = {})
+    }
+}
+
+/**
+ * What the Photos tab says when there is nothing to show yet, or when something has gone wrong. A failure always says what
+ * (the one plain sentence of its [Problem]) and offers to try again: a server that cannot be reached must never look like
+ * a library without photos.
+ */
+@Composable
+private fun LibraryMessage(state: LibraryState, onRetry: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier.widthIn(max = 420.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val text = when {
+            state.phase == LibraryPhase.Failed -> (state.problem ?: Problem.Unexpected).sentence()
+            state.phase == LibraryPhase.Loading || !state.complete -> Res.string.library_loading
+            state.folders.isEmpty() -> Res.string.library_no_folders
+            else -> Res.string.library_empty
+        }
+        Text(stringResource(text), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
+        if (state.phase == LibraryPhase.Failed) {
+            PillButton(Res.string.library_retry, onRetry, Modifier.width(ButtonWidth * 2))
+        }
     }
 }
 

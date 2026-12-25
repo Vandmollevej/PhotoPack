@@ -30,11 +30,12 @@ What exists, what is checked, and what is next. Updated 2026-12-26. Nothing has 
 | Shell: three footer buttons, camera button, burger button and menu window | Done as placeholders, see `DESIGN.md` |
 | Theme with the four Mailpack colours | Done, with a test |
 | View modes, selection and timeline logic | Done, with tests, used by the photo overview |
-| Photo overview with the four views and marking (demo photos) | Done, compiles in CI, not run on a phone |
+| Photo overview with the four views and marking | Done, compiles in CI, not run on a phone. It shows the photos and thumbnails from the server |
 | Full screen view, footer editing, setup guide | Next |
 | TestFlight workflow (manual) | First upload done on 2026-12-25 (0.1.0, build 2), processed and ready in App Store Connect. Archives without signing, signs ad hoc, and gets its real signature when the archive is exported (no registered iPhone needed). It checks Xcode, the secrets and the app record first, and a second job waits until Apple has processed the build. CI builds and checks the same archive on pull requests. See `TESTFLIGHT.md` |
-| Login with a QuickConnect ID or an address, a DSM user name and password, and the code of two-step verification | Built and tested against fakes (made-up DSM and QuickConnect answers). Not tried against a real DSM or on a phone. The rest of the app still shows demo photos |
-| Network layer (finding the server, the PhotoPack API), sync, removal from the phone | Not started |
+| Login with a QuickConnect ID or an address, a DSM user name and password, and the code of two-step verification | Built and tested against fakes (made-up DSM and QuickConnect answers). Not tried against a real DSM or on a phone |
+| The PhotoPack API in the app: reads who is logged in, the folders and the photos (in pages, shown as they arrive) and the thumbnails (a few at a time, kept up to a size limit), says plainly when the server cannot be reached, and logs in again by itself when DSM has ended the login | Built and tested against fakes (made-up server answers). Not tried against a real server or on a phone |
+| Sync, removal from the phone, upload | Not started |
 
 ## Not started
 
