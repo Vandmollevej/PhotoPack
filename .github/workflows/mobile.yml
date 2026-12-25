@@ -53,9 +53,7 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
 
-      # Not verified on a real Mac yet, so a failure here does not fail the build (see docs/OPEN-DECISIONS.md).
       - name: Build the Xcode project (simulator, no signing)
-        continue-on-error: true
         working-directory: app/iosApp
         run: |
           brew install xcodegen

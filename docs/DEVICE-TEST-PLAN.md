@@ -11,7 +11,7 @@ Nothing in the apps has been run on a real phone yet. CI only compiles the Andro
 ## iPhone (simulator build from CI; a real iPhone needs signing)
 
 1. Build the Xcode project: `cd app/iosApp && xcodegen generate`, then run it in a simulator. Expect the same screens as on Android.
-2. Fix the Xcode build step in `.github/workflows/mobile.yml` until it is green, then remove `continue-on-error`.
+2. CI already builds the Xcode project for the simulator without signing. Running it on a real iPhone needs signing, which the owner provides.
 
 ## Still to test on devices when they are built
 
