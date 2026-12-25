@@ -1,6 +1,10 @@
 # iPhone app project. Generate the Xcode project with `xcodegen generate` (brew install xcodegen);
-# PhotoPack.xcodeproj is not committed. The screens come from the shared Kotlin framework (app/shared),
-# which must be built first: `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64`.
+# PhotoPack.xcodeproj is not committed.
+#
+# The screens come from the shared Kotlin framework (app/shared). Xcode builds it by itself: the first build phase runs
+# the Gradle task embedAndSignAppleFrameworkForXcode, which builds the framework for the kind of build that Xcode asks for
+# (simulator or iPhone, debug or release) AND copies the Compose resources (the texts) into the app. Linking the framework
+# by hand would leave the texts out of the app.
 name: PhotoPack
 options:
   bundleIdPrefix: io.github.vandmollevej
@@ -11,24 +15,34 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.10"
-    TARGETED_DEVICE_FAMILY: "1"
 targets:
   PhotoPack:
     type: application
     platform: iOS
     sources:
       - path: PhotoPack
+    preBuildScripts:
+      - name: Build the Kotlin framework and copy its resources
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.vandmollevej.photopack
         GENERATE_INFOPLIST_FILE: YES
+        # Info.plist holds the one key that cannot be generated; everything else is generated from the INFOPLIST_KEY_ settings.
+        INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: PhotoPack
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework $(SRCROOT)/../shared/build/bin/iosArm64/debugFramework $(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework"
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # An iPhone app. (An app that also runs on iPad must support every iPad orientation, or App Store Connect refuses the upload.)
+        TARGETED_DEVICE_FAMILY: "1"
+        # The Kotlin framework only exists for arm64 (iPhone and the Apple silicon simulator), not for Intel.
+        ARCHS: arm64
+        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
         OTHER_LDFLAGS: "$(inherited) -framework Shared"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        # The Kotlin framework is built for the arm64 simulator only, so Xcode must not also build an Intel slice.
-        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
