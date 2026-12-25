@@ -21,11 +21,17 @@ type Authenticator interface {
 	Authenticate(r *http.Request) (access.User, error)
 }
 
+// Scanner reads a folder into the index in the background.
+type Scanner interface {
+	Queue(folderID string)
+}
+
 // Deps are the parts the API needs.
 type Deps struct {
-	Store  *store.Store
-	Access access.Provider
-	Auth   Authenticator
+	Store   *store.Store
+	Access  access.Provider
+	Auth    Authenticator
+	Scanner Scanner // may be nil: attaching a folder then does not start a scan
 }
 
 // Server holds the dependencies of the HTTP handlers.
@@ -54,6 +60,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /api/v1/info", s.info)
 	mux.HandleFunc("GET /api/v1/folders", s.withUser(s.folders))
+	mux.HandleFunc("POST /api/v1/folders", s.withUser(s.attachFolder))
+	mux.HandleFunc("POST /api/v1/folders/{id}/scan", s.withUser(s.scanFolder))
+	mux.HandleFunc("GET /api/v1/admin/directories", s.withUser(s.directories))
 	mux.HandleFunc("GET /api/v1/photos", s.withUser(s.photos))
 	mux.HandleFunc("GET /api/v1/photos/{id}", s.withUser(s.photo))
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", s.withUser(s.thumbnail))

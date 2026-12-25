@@ -19,6 +19,9 @@ import (
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrExists is returned when a folder at the same place is already attached.
+var ErrExists = errors.New("already attached")
+
 // Folder is an attached folder. RootPath is where it lives on disk.
 type Folder struct {
 	ID        string
@@ -78,6 +81,11 @@ CREATE TABLE IF NOT EXISTS photos(
 );
 CREATE INDEX IF NOT EXISTS photos_taken ON photos(taken_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS photos_folder ON photos(folder_id, taken_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS folders_root ON folders(root_path);
+CREATE TABLE IF NOT EXISTS meta(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `
 
 // Open opens (and creates) the database file at path.
@@ -114,6 +122,45 @@ func (s *Store) AddFolder(ctx context.Context, f Folder) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO folders(id, name, root_path, created_at) VALUES(?, ?, ?, ?)`,
 		f.ID, f.Name, f.RootPath, f.CreatedAt.Unix())
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: folders.root_path") {
+		return ErrExists
+	}
+	return err
+}
+
+// FolderPhotos returns every indexed photo of a folder, by relative path. A scan uses it to leave alone the
+// files that have not changed.
+func (s *Store) FolderPhotos(ctx context.Context, folderID string) (map[string]Photo, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+photoColumns+` FROM photos WHERE folder_id = ?`, folderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Photo{}
+	for rows.Next() {
+		p, err := scanPhoto(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[p.RelPath] = p
+	}
+	return out, rows.Err()
+}
+
+// Meta reads a stored setting. It returns "" when the setting was never written.
+func (s *Store) Meta(ctx context.Context, key string) (string, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SetMeta stores a setting.
+func (s *Store) SetMeta(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
 
@@ -313,4 +360,11 @@ func decodeCursor(c string) (int64, string, error) {
 		return 0, "", ErrBadCursor
 	}
 	return n, id, nil
+}
+
+// CountPhotos tells how many items of a folder are in the index.
+func (s *Store) CountPhotos(ctx context.Context, folderID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photos WHERE folder_id = ?`, folderID).Scan(&n)
+	return n, err
 }

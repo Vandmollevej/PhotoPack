@@ -1,0 +1,152 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"unicode"
+
+	"github.com/Vandmollevej/PhotoPack/server/internal/access"
+	"github.com/Vandmollevej/PhotoPack/server/internal/folders"
+	"github.com/Vandmollevej/PhotoPack/server/internal/store"
+)
+
+// maxBody keeps a request from using memory without limit. These bodies are a few hundred bytes.
+const maxBody = 1 << 16
+
+// requireAdmin answers 403 unless the caller is a DSM administrator. Being an administrator is only about
+// setting up PhotoPack (which folders it shows): it gives no access to what is in them.
+func requireAdmin(w http.ResponseWriter, u access.User) bool {
+	if !u.Admin {
+		writeError(w, http.StatusForbidden, "only an administrator may do this")
+		return false
+	}
+	return true
+}
+
+// decodeJSON reads exactly one JSON object and refuses fields it does not know.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "the request is not valid JSON of the expected shape")
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "the request has something after the JSON object")
+		return false
+	}
+	return true
+}
+
+type attachRequest struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+func validName(name string) bool {
+	if name == "" || len([]rune(name)) > 100 {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// attachFolder attaches an existing folder on the NAS (administrators only) and starts reading it.
+func (s *Server) attachFolder(w http.ResponseWriter, r *http.Request, u access.User) {
+	if !requireAdmin(w, u) {
+		return
+	}
+	var req attachRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !validName(name) {
+		writeError(w, http.StatusBadRequest, "name must be 1 to 100 characters without control characters")
+		return
+	}
+	real, err := folders.Resolve(req.Path, s.cfg.AllowedRoots, s.cfg.DataDir)
+	switch {
+	case errors.Is(err, folders.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "there is no such folder")
+		return
+	case errors.Is(err, folders.ErrNotAllowed):
+		writeError(w, http.StatusBadRequest, "this folder cannot be attached: it must be a folder inside one of the allowed places, not a whole volume and not a system folder")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not check the folder")
+		return
+	}
+	f := store.Folder{ID: store.NewID(), Name: name, RootPath: real}
+	switch err := s.deps.Store.AddFolder(r.Context(), f); {
+	case errors.Is(err, store.ErrExists):
+		writeError(w, http.StatusConflict, "this folder is already attached")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not attach the folder")
+		return
+	}
+	if s.deps.Scanner != nil {
+		s.deps.Scanner.Queue(f.ID)
+	}
+	rights, err := s.deps.Access.Rights(r.Context(), u, access.FolderID(f.ID))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check the rights")
+		return
+	}
+	writeJSON(w, http.StatusCreated, folderJSON{
+		ID: f.ID, Name: f.Name, Kind: "shared",
+		Rights: rightsJSON{Read: rights.Read, Upload: rights.Upload, Delete: rights.Delete, Share: rights.Share},
+	})
+}
+
+// scanFolder reads a folder again (administrators only). The answer comes at once; the reading happens in the background.
+func (s *Server) scanFolder(w http.ResponseWriter, r *http.Request, u access.User) {
+	if !requireAdmin(w, u) {
+		return
+	}
+	f, err := s.deps.Store.Folder(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the folder")
+		return
+	}
+	if s.deps.Scanner != nil {
+		s.deps.Scanner.Queue(f.ID)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+}
+
+// directories lists the folders an administrator can choose from when attaching one (administrators only).
+// Without a path it lists the allowed places that exist on this NAS.
+func (s *Server) directories(w http.ResponseWriter, r *http.Request, u access.User) {
+	if !requireAdmin(w, u) {
+		return
+	}
+	dir, names, err := folders.Browse(r.URL.Query().Get("path"), s.cfg.AllowedRoots)
+	switch {
+	case errors.Is(err, folders.ErrNotFound):
+		writeError(w, http.StatusBadRequest, "there is no such folder")
+		return
+	case errors.Is(err, folders.ErrNotAllowed):
+		writeError(w, http.StatusBadRequest, "this folder cannot be listed")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not list the folder")
+		return
+	}
+	if names == nil {
+		names = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": dir, "directories": names})
+}

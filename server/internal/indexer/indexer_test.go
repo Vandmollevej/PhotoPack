@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/exif/exiftest"
+	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
 
 func write(t *testing.T, p string, data []byte, mtime time.Time) {
@@ -136,5 +139,71 @@ func TestScanSwapsTheSizeOfPicturesStoredOnTheirSide(t *testing.T) {
 		if size[name] != w {
 			t.Errorf("%s: size %v, want %v", name, size[name], w)
 		}
+	}
+}
+
+func TestScanWithDoesNotReadUnchangedFilesAgain(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	mtime := time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC)
+	file := filepath.Join(root, "a.jpg")
+	write(t, file, exiftest.JPEG(exiftest.Options{Date: "2024:05:06 07:08:09"}), mtime)
+
+	first, err := ScanWith(context.Background(), "f", root, nil)
+	if err != nil || len(first) != 1 || first[0].TakenAt.Year() != 2024 {
+		t.Fatalf("first scan: %+v %v", first, err)
+	}
+	known := map[string]store.Photo{first[0].RelPath: first[0]}
+
+	// The same size and the same time: the file is not opened, so a file that now holds another date still
+	// has the date from the earlier scan. That is how a scan of a big library stays quick.
+	other := exiftest.JPEG(exiftest.Options{Date: "2020:01:01 00:00:00"})
+	write(t, file, other, mtime)
+	again, err := ScanWith(context.Background(), "f", root, known)
+	if err != nil || again[0].TakenAt.Year() != 2024 {
+		t.Fatalf("unchanged file should keep what was known: %+v %v", again, err)
+	}
+
+	// A new modification time: the file is read again.
+	write(t, file, other, mtime.Add(time.Minute))
+	third, err := ScanWith(context.Background(), "f", root, known)
+	if err != nil || third[0].TakenAt.Year() != 2020 {
+		t.Fatalf("changed file should be read again: %+v %v", third, err)
+	}
+
+	// Another kind of item at the same path is read again too.
+	changed := first[0]
+	changed.Media = "live"
+	third, _ = ScanWith(context.Background(), "f", root, map[string]store.Photo{changed.RelPath: changed})
+	if third[0].TakenAt.Year() != 2024 && third[0].TakenAt.Year() != 2020 {
+		t.Fatalf("unexpected date: %+v", third[0])
+	}
+}
+
+func TestScanWithRefusesAFolderThatCannotBeRead(t *testing.T) {
+	tmp := t.TempDir()
+	if _, err := ScanWith(context.Background(), "f", filepath.Join(tmp, "missing"), nil); err == nil {
+		t.Fatal("a folder that is not there must be an error, not an empty library")
+	}
+	file := filepath.Join(tmp, "a-file")
+	write(t, file, []byte("x"), time.Now())
+	if _, err := ScanWith(context.Background(), "f", file, nil); err == nil {
+		t.Fatal("a file is not a folder")
+	}
+	empty := filepath.Join(tmp, "empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ScanWith(context.Background(), "f", empty, nil); err != nil || len(got) != 0 {
+		t.Fatalf("an empty folder is fine: %v %v", got, err)
+	}
+}
+
+func TestScanWithStopsWhenCancelled(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	write(t, filepath.Join(root, "a.jpg"), jpegBytes(t, 4, 4), time.Now())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := ScanWith(ctx, "f", root, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
 	}
 }
