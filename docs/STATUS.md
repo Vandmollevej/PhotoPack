@@ -11,7 +11,9 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | Safe file opening (`pathsafe`) | Done, with symlink and `..` tests |
 | Access rules (`access`) | Done: the four rights, test fake and a permission matrix for a private folder |
 | Photo and Live Photo grouping (`media`) | Done |
-| Attach folders and index them in SQLite | Next |
+| Index in SQLite (`store`) and folder scanner with EXIF dates (`indexer`) | Done, with tests |
+| Folder and photo listing (`/api/v1/folders`, `/api/v1/photos`) with permission filtering | Done and tested against the private folder case; closed (503) until a DSM login exists |
+| Attach a folder through the API (admin) and scan it on a schedule | Next |
 | DSM permission provider (File Station with the user's session) | Needs a real DSM 7.4, see `NAS-TEST-PLAN.md` |
 | Thumbnails, upload, recycle bin, sharing, Public folder | Not started |
 
