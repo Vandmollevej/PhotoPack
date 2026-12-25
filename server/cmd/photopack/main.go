@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
 	"github.com/Vandmollevej/PhotoPack/server/internal/httpapi"
+	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 	"github.com/Vandmollevej/PhotoPack/server/internal/version"
 )
 
@@ -30,10 +32,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		log.Fatalf("data folder: %v", err)
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "photopack.sqlite"))
+	if err != nil {
+		log.Fatalf("index: %v", err)
+	}
+	defer st.Close()
 
+	// The DSM authenticator and permission provider are not written yet (they need a real DSM, see
+	// docs/NAS-TEST-PLAN.md), so the API answers 503 instead of ever running open.
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg).Handler(),
+		Handler:           httpapi.New(cfg, httpapi.Deps{Store: st}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

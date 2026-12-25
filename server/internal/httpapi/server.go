@@ -3,20 +3,39 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"path"
+	"strconv"
+	"time"
 
+	"github.com/Vandmollevej/PhotoPack/server/internal/access"
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
+	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 	"github.com/Vandmollevej/PhotoPack/server/internal/version"
 )
 
+// Authenticator finds out who is calling. The DSM implementation checks the caller's DSM session.
+type Authenticator interface {
+	Authenticate(r *http.Request) (access.User, error)
+}
+
+// Deps are the parts the API needs.
+type Deps struct {
+	Store  *store.Store
+	Access access.Provider
+	Auth   Authenticator
+}
+
 // Server holds the dependencies of the HTTP handlers.
 type Server struct {
-	cfg config.Config
+	cfg  config.Config
+	deps Deps
 }
 
 // New creates a server.
-func New(cfg config.Config) *Server {
-	return &Server{cfg: cfg}
+func New(cfg config.Config, deps Deps) *Server {
+	return &Server{cfg: cfg, deps: deps}
 }
 
 // Handler returns the root handler with all routes.
@@ -24,6 +43,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /api/v1/info", s.info)
+	mux.HandleFunc("GET /api/v1/folders", s.withUser(s.folders))
+	mux.HandleFunc("GET /api/v1/photos", s.withUser(s.photos))
+	mux.HandleFunc("GET /api/v1/photos/{id}", s.withUser(s.photo))
 	return noIndex(mux)
 }
 
@@ -33,6 +55,24 @@ func noIndex(next http.Handler) http.Handler {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 		next.ServeHTTP(w, r)
 	})
+}
+
+type userHandler func(w http.ResponseWriter, r *http.Request, u access.User)
+
+// withUser requires a logged-in user. Without an authenticator the API is closed, never open.
+func (s *Server) withUser(h userHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.deps.Auth == nil || s.deps.Store == nil || s.deps.Access == nil {
+			writeError(w, http.StatusServiceUnavailable, "authentication is not configured")
+			return
+		}
+		u, err := s.deps.Auth.Authenticate(r)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "not logged in")
+			return
+		}
+		h(w, r, u)
+	}
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -46,6 +86,167 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 		"version": version.Version,
 		"api":     "v1",
 	})
+}
+
+type rightsJSON struct {
+	Read   bool `json:"read"`
+	Upload bool `json:"upload"`
+	Delete bool `json:"delete"`
+	Share  bool `json:"share"`
+}
+
+type folderJSON struct {
+	ID     string     `json:"id"`
+	Name   string     `json:"name"`
+	Kind   string     `json:"kind"`
+	Rights rightsJSON `json:"rights"`
+}
+
+type photoJSON struct {
+	ID         string   `json:"id"`
+	FolderID   string   `json:"folder_id"`
+	Name       string   `json:"name"`
+	TakenAt    string   `json:"taken_at"`
+	Media      string   `json:"media"`
+	Screenshot bool     `json:"screenshot"`
+	Width      int      `json:"width"`
+	Height     int      `json:"height"`
+	Favorite   bool     `json:"favorite"`
+	Tags       []string `json:"tags"`
+	Synced     bool     `json:"synced"`
+}
+
+func toPhotoJSON(p store.Photo) photoJSON {
+	return photoJSON{
+		ID: p.ID, FolderID: p.FolderID, Name: path.Base(p.RelPath),
+		TakenAt: p.TakenAt.UTC().Format(time.RFC3339), Media: p.Media,
+		Width: p.Width, Height: p.Height, Tags: []string{}, Synced: true,
+	}
+}
+
+// visibleFolders returns the attached folders the user may read, with the user's rights.
+func (s *Server) visibleFolders(r *http.Request, u access.User) ([]folderJSON, error) {
+	all, err := s.deps.Store.Folders(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	out := []folderJSON{}
+	for _, f := range all {
+		rights, err := s.deps.Access.Rights(r.Context(), u, access.FolderID(f.ID))
+		if err != nil {
+			return nil, err
+		}
+		if !rights.Read {
+			continue // a folder the user may not read does not exist for the user
+		}
+		out = append(out, folderJSON{
+			ID: f.ID, Name: f.Name, Kind: "shared",
+			Rights: rightsJSON{Read: rights.Read, Upload: rights.Upload, Delete: rights.Delete, Share: rights.Share},
+		})
+	}
+	return out, nil
+}
+
+func (s *Server) folders(w http.ResponseWriter, r *http.Request, u access.User) {
+	out, err := s.visibleFolders(r, u)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list folders")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) photos(w http.ResponseWriter, r *http.Request, u access.User) {
+	visible, err := s.visibleFolders(r, u)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list folders")
+		return
+	}
+	q := r.URL.Query()
+	var ids []string
+	if want := q.Get("folder_id"); want != "" {
+		for _, f := range visible {
+			if f.ID == want {
+				ids = []string{want}
+			}
+		}
+		if ids == nil {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+	} else {
+		for _, f := range visible {
+			ids = append(ids, f.ID)
+		}
+	}
+
+	query := store.Query{FolderIDs: ids, Cursor: q.Get("cursor")}
+	switch m := q.Get("media"); m {
+	case "", "photo", "live", "video":
+		query.Media = m
+	default:
+		writeError(w, http.StatusBadRequest, "media must be photo, live or video")
+		return
+	}
+	for name, dst := range map[string]*time.Time{"from": &query.From, "to": &query.To} {
+		if v := q.Get(name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, name+" must be an RFC 3339 time")
+				return
+			}
+			*dst = t
+		}
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 500 {
+			writeError(w, http.StatusBadRequest, "limit must be 1 to 500")
+			return
+		}
+		query.Limit = n
+	}
+
+	items, next, err := s.deps.Store.ListPhotos(r.Context(), query)
+	if errors.Is(err, store.ErrBadCursor) {
+		writeError(w, http.StatusBadRequest, "bad cursor")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list photos")
+		return
+	}
+	out := make([]photoJSON, 0, len(items))
+	for _, p := range items {
+		out = append(out, toPhotoJSON(p))
+	}
+	resp := map[string]any{"items": out}
+	if next != "" {
+		resp["next_cursor"] = next
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) photo(w http.ResponseWriter, r *http.Request, u access.User) {
+	p, err := s.deps.Store.PhotoByID(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the photo")
+		return
+	}
+	// Without the right to read the folder the photo does not exist for the user: same answer as for a missing id.
+	if err := access.Authorize(r.Context(), s.deps.Access, u, access.FolderID(p.FolderID), access.Read); err != nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, toPhotoJSON(p))
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
