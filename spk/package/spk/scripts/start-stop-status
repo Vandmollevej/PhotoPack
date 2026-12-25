@@ -1,0 +1,49 @@
+#!/bin/sh
+# Start, stop and status for the PhotoPack package (runs as the package user).
+PKG=/var/packages/PhotoPack
+TARGET=$PKG/target
+VAR=$PKG/var
+PIDFILE=$VAR/photopack.pid
+LOG=$VAR/photopack.log
+BIN=$TARGET/bin/photopack
+
+is_running() {
+  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+case "$1" in
+  start)
+    mkdir -p "$VAR/data"
+    is_running && exit 0
+    # shellcheck disable=SC1091
+    [ -f "$VAR/photopack.conf" ] && . "$VAR/photopack.conf"
+    PHOTOPACK_PORT=${PHOTOPACK_PORT:-8765} PHOTOPACK_DATA_DIR=${PHOTOPACK_DATA_DIR:-$VAR/data} \
+      nohup "$BIN" >>"$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    exit 0
+    ;;
+  stop)
+    if is_running; then
+      kill "$(cat "$PIDFILE")"
+      i=0
+      while is_running && [ "$i" -lt 10 ]; do
+        sleep 1
+        i=$((i + 1))
+      done
+      is_running && kill -9 "$(cat "$PIDFILE")"
+    fi
+    rm -f "$PIDFILE"
+    exit 0
+    ;;
+  status)
+    is_running && exit 0
+    exit 3
+    ;;
+  log)
+    echo "$LOG"
+    exit 0
+    ;;
+  *)
+    exit 1
+    ;;
+esac

@@ -11,6 +11,9 @@ PhotoPack is an open source photo app for Synology NAS owners: an iPhone app, an
 
 Work in progress. Nothing is released yet.
 
+- `server/` is the Go server, and `spk/` builds it into a Synology package (`.spk`). CI builds the package on every change.
+- `docs/` holds the open decisions, the NAS test plan and the design sources.
+
 ## Goals
 
 - Show **all** photos in your folders, including old ones, without importing them first.
