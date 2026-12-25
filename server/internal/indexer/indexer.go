@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Vandmollevej/PhotoPack/server/internal/exif"
 	"github.com/Vandmollevej/PhotoPack/server/internal/media"
 	"github.com/Vandmollevej/PhotoPack/server/internal/pathsafe"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
@@ -109,8 +110,14 @@ func readPhotoDetails(root string, p *store.Photo) {
 	ext := strings.ToLower(path.Ext(p.RelPath))
 	if ext == ".jpg" || ext == ".jpeg" {
 		if info, err := f.Stat(); err == nil {
-			if t, ok := exifTakenAt(f, info.Size()); ok {
-				p.TakenAt = t
+			if x, ok := exif.Read(f, info.Size()); ok {
+				if !x.TakenAt.IsZero() {
+					p.TakenAt = x.TakenAt
+				}
+				// A picture that is stored on its side is shown upright, so its width and height swap.
+				if x.Orientation >= 5 {
+					p.Width, p.Height = p.Height, p.Width
+				}
 			}
 		}
 	}

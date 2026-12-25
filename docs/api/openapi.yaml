@@ -242,6 +242,10 @@ paths:
           description: Image
           content:
             image/jpeg: { schema: { type: string, format: binary } }
+        "415":
+          description: There is no thumbnail for this file type yet (HEIC, RAW and video are not supported yet)
+        "422":
+          description: The file could not be decoded, or is too large to decode safely
         "404":
           $ref: "#/components/responses/NotFound"
   /photos/{photoId}/original:
