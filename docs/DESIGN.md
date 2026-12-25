@@ -36,3 +36,9 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - The view button at the top right is a pill with the name of the current view (Squares, Actual size, Adapted, Detail). No icon design exists yet.
 - The plus above the footer buttons is a bare blue "+" without background, as wide and high as a footer button. It has no action yet.
 - Holding a finger on a photo marks it. A tap marks or unmarks once something is marked.
+
+## Login screen placeholders
+
+- Fields in this order: the server (a QuickConnect ID or an address), the DSM user name, the password. A fourth field for the code appears only when DSM asks for it. One button below logs in.
+- Plain text fields and one button of the platform, in the four colours. No logo, picture or other element until the owner decides.
+- Messages are one plain sentence per case, with no error numbers (a wrong password, a blocked address, a code that is required or wrong, two-step verification that DSM demands but the user has not set up, a server that cannot be found).
