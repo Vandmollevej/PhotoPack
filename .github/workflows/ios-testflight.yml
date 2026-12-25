@@ -1,32 +1,58 @@
 name: ios-testflight
 
-# Starts only when someone runs it by hand (Actions -> ios-testflight -> Run workflow, or
-# `gh workflow run ios-testflight.yml --ref main`). It builds a signed iPhone app and uploads it to TestFlight.
-# It needs four repository secrets, see docs/TESTFLIGHT.md. It has not been run yet: the Apple side has to exist first.
+# Builds a signed iPhone app and uploads it to TestFlight.
+#
+# It runs only when someone starts it on purpose, from main:
+#   gh workflow run ios-testflight.yml --ref main
+# or Actions -> ios-testflight -> Run workflow.
+#
+# Before the long build it checks the Xcode version, the four secrets and whether the app exists in
+# App Store Connect, and it says in plain words what is wrong. One-time Apple setup: docs/TESTFLIGHT.md
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Two uploads at the same time would race for the same build number.
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
 jobs:
   testflight:
-    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 60
-    env:
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    timeout-minutes: 90
     steps:
-      - name: Check the secrets
+      - name: Only from main
         run: |
-          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
-            if [ -z "${!v}" ]; then
-              echo "::error::The repository secret $v is missing. See docs/TESTFLIGHT.md."
-              exit 1
-            fi
-          done
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error title=Wrong branch::This workflow must run from main, but it was started from $GITHUB_REF. Merge everything that should be in the build into main first."
+            exit 1
+          fi
 
       - uses: actions/checkout@v4
+
+      - name: Select Xcode 26 or newer
+        run: bash scripts/ci/select-xcode.sh
+
+      - name: Check the App Store Connect secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: bash scripts/ci/asc-credentials.sh "$RUNNER_TEMP/asc"
+
+      - name: Check that the app exists in App Store Connect
+        run: |
+          bundle_id=$(sed -n 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *//p' app/iosApp/project.yml | head -n 1)
+          if [ -z "$bundle_id" ]; then
+            echo "::error::Could not read the bundle id from app/iosApp/project.yml"
+            exit 1
+          fi
+          echo "BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          python3 scripts/ci/asc_check_app.py "$bundle_id"
 
       - uses: actions/setup-java@v4
         with:
@@ -44,19 +70,32 @@ jobs:
       - name: Generate the Xcode project
         working-directory: app/iosApp
         run: |
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
 
-      - name: Archive and upload to TestFlight
+      - name: Archive (signed)
         working-directory: app/iosApp
         run: |
           set -euo pipefail
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          trap 'rm -f "$KEY_PATH"' EXIT
-          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
-          chmod 600 "$KEY_PATH"
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild archive \
+            -project PhotoPack.xcodeproj -scheme PhotoPack -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY" \
+            -authenticationKeyIssuerID "$ASC_ISSUER" \
+            DEVELOPMENT_TEAM="$ASC_TEAM" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
 
+      - name: Check the archive
+        run: bash scripts/ci/check-archive.sh "$RUNNER_TEMP/PhotoPack.xcarchive" "$BUNDLE_ID"
+
+      - name: Export and upload to TestFlight
+        working-directory: app/iosApp
+        run: |
+          set -euo pipefail
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,17 +103,35 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>teamID</key><string>${ASC_TEAM}</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
           </dict>
           </plist>
           PLIST
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY" \
+            -authenticationKeyIssuerID "$ASC_ISSUER"
 
-          xcodebuild archive -project PhotoPack.xcodeproj -scheme PhotoPack -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" "${AUTH[@]}"
+      - name: Summary
+        if: success()
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleShortVersionString" "$RUNNER_TEMP/PhotoPack.xcarchive/Info.plist")
+          {
+            echo "### Uploaded to TestFlight"
+            echo
+            echo "- App: \`$BUNDLE_ID\`, version $version, build ${{ github.run_number }}"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Apple processes the build for a few minutes. After that it shows up in App Store Connect -> TestFlight, where it can be given to testers."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
+      - name: Remove the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

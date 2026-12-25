@@ -30,7 +30,7 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | View modes, selection and timeline logic | Done, with tests, used by the photo overview |
 | Photo overview with the four views and marking (demo photos) | Done, compiles in CI, not run on a phone |
 | Full screen view, footer editing, setup guide | Next |
-| TestFlight workflow (manual, untested) | Written, needs the Apple app and four secrets, see `TESTFLIGHT.md` |
+| TestFlight workflow (manual) | Written and hardened: it checks Xcode, the secrets and the app record before the build, and CI builds the same archive without signing. Never run: it needs the app in App Store Connect and four secrets, see `TESTFLIGHT.md` |
 | Network layer, sync, removal from the phone | Not started |
 
 ## Not started
