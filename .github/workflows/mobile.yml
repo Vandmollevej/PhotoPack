@@ -61,8 +61,10 @@ jobs:
       # The release scripts run on macOS too, where the tools (sed, awk, openssl) differ from Linux.
       - name: Test the release scripts on macOS
         run: |
-          bash scripts/ci/test-select-xcode.sh
-          bash scripts/ci/test-asc-credentials.sh
+          for test in scripts/ci/test-*.sh; do
+            echo "== $test"
+            bash "$test"
+          done
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
 
       - uses: actions/setup-java@v4
@@ -99,6 +101,11 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/PhotoPack-unsigned.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      # What the TestFlight build does next, with the real codesign: the app gets a plain ad hoc signature, and the
+      # signature must verify. (Only the export that follows needs Apple's certificate, and that cannot run here.)
+      - name: Sign the app ad hoc, as the TestFlight build does
+        run: bash scripts/ci/adhoc-sign.sh "$RUNNER_TEMP/PhotoPack-unsigned.xcarchive"
 
       - name: Check the archive
         run: |

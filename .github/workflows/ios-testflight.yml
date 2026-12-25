@@ -1,13 +1,19 @@
 name: ios-testflight
 
-# Builds a signed iPhone app and uploads it to TestFlight.
+# Builds an iPhone app, signs it for the App Store and uploads it to TestFlight.
 #
 # It runs only when someone starts it on purpose, from main:
 #   gh workflow run ios-testflight.yml --ref main
 # or Actions -> ios-testflight -> Run workflow.
 #
-# Before the long build it checks the Xcode version, the four secrets and whether the app exists in
-# App Store Connect, and it says in plain words what is wrong. One-time Apple setup: docs/TESTFLIGHT.md
+# How the signing works: the archive is made WITHOUT signing, the app gets a plain ad hoc signature, and the real
+# signing happens when the archive is exported. Xcode then fetches the App Store distribution certificate and profile
+# from Apple (or has Apple make them), using the App Store Connect API key. That route needs no registered iPhone. An
+# archive signed for development would, and a team without any registered device cannot get a development profile.
+#
+# Before the long build it checks Xcode, the four secrets and whether the app exists in App Store Connect. A second job
+# then waits until Apple has processed the build, which can take a while, on a runner that is easy to get.
+# One-time Apple setup and what to do when a run fails: docs/TESTFLIGHT.md
 on:
   workflow_dispatch:
 
@@ -23,6 +29,8 @@ jobs:
   testflight:
     runs-on: macos-latest
     timeout-minutes: 90
+    outputs:
+      bundle_id: ${{ steps.bundle.outputs.id }}
     steps:
       - name: Only from main
         run: |
@@ -45,6 +53,7 @@ jobs:
         run: bash scripts/ci/asc-credentials.sh "$RUNNER_TEMP/asc"
 
       - name: Check that the app exists in App Store Connect
+        id: bundle
         run: |
           bundle_id=$(sed -n 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *//p' app/iosApp/project.yml | head -n 1)
           if [ -z "$bundle_id" ]; then
@@ -52,6 +61,7 @@ jobs:
             exit 1
           fi
           echo "BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          echo "id=$bundle_id" >> "$GITHUB_OUTPUT"
           python3 scripts/ci/asc_check_app.py "$bundle_id"
 
       - uses: actions/setup-java@v4
@@ -73,7 +83,8 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
 
-      - name: Archive (signed)
+      # No signing here: see the note at the top.
+      - name: Archive (unsigned)
         working-directory: app/iosApp
         run: |
           set -euo pipefail
@@ -81,35 +92,22 @@ jobs:
             -project PhotoPack.xcodeproj -scheme PhotoPack -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_FILE" \
-            -authenticationKeyID "$ASC_KEY" \
-            -authenticationKeyIssuerID "$ASC_ISSUER" \
             DEVELOPMENT_TEAM="$ASC_TEAM" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Sign the app ad hoc
+        run: bash scripts/ci/adhoc-sign.sh "$RUNNER_TEMP/PhotoPack.xcarchive"
 
       - name: Check the archive
         run: bash scripts/ci/check-archive.sh "$RUNNER_TEMP/PhotoPack.xcarchive" "$BUNDLE_ID"
 
-      - name: Export and upload to TestFlight
-        working-directory: app/iosApp
+      # The real signing, with Apple's distribution certificate and the App Store profile, and the upload.
+      # Everything xcodebuild prints goes through redact.sh: the logs of a public repository are public.
+      - name: Export, sign for the App Store and upload to TestFlight
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${ASC_TEAM}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>uploadSymbols</key><true/>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict>
-          </plist>
-          PLIST
+          python3 scripts/ci/export_options.py "$ASC_TEAM" "$RUNNER_TEMP/ExportOptions.plist"
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
@@ -118,7 +116,21 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" \
             -authenticationKeyID "$ASC_KEY" \
-            -authenticationKeyIssuerID "$ASC_ISSUER"
+            -authenticationKeyIssuerID "$ASC_ISSUER" 2>&1 | bash scripts/ci/redact.sh
+
+      - name: Show the distribution logs
+        if: failure()
+        run: |
+          shopt -s nullglob
+          tmp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo "${TMPDIR:-/tmp}")
+          for dir in "$tmp"*.xcdistributionlogs "$tmp"/*.xcdistributionlogs; do
+            echo "::group::$(basename "$dir")"
+            for log in "$dir"/*.log; do
+              echo "--- $(basename "$log") (the last 150 lines, personal names hidden)"
+              tail -n 150 "$log" | bash scripts/ci/redact.sh
+            done
+            echo "::endgroup::"
+          done
 
       - name: Summary
         if: success()
@@ -129,8 +141,35 @@ jobs:
             echo
             echo "- App: \`$BUNDLE_ID\`, version $version, build ${{ github.run_number }}"
             echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Apple processes the build for a few minutes. After that it shows up in App Store Connect -> TestFlight, where it can be given to testers."
+            echo "- Apple now processes the build. The next job waits for that and tells how it went."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+  # Apple processes an uploaded build for a few minutes, sometimes much longer, and turns it down by e-mail only. This job
+  # asks App Store Connect until it knows how it went. It runs on Linux, which is easy to get, and not on a Mac.
+  verify:
+    needs: testflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the App Store Connect secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: bash scripts/ci/asc-credentials.sh "$RUNNER_TEMP/asc"
+
+      - name: Wait until Apple has processed the build
+        env:
+          BUNDLE_ID: ${{ needs.testflight.outputs.bundle_id }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: python3 scripts/ci/asc_wait_build.py "$BUNDLE_ID" "$BUILD_NUMBER"
 
       - name: Remove the key file
         if: always()
