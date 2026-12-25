@@ -5,5 +5,8 @@
 	<!-- Compose Multiplatform stops the app at start on an iPhone with a 120 Hz screen if this is missing. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- iOS asks the user before an app talks to a device on the home network, and shows this sentence. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>PhotoPack connects to your NAS on the home network.</string>
 </dict>
 </plist>

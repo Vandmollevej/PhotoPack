@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import io.github.vandmollevej.photopack.resources.empty_screen
 import io.github.vandmollevej.photopack.resources.menu
 import io.github.vandmollevej.photopack.resources.menu_face_training
 import io.github.vandmollevej.photopack.resources.menu_geotags
+import io.github.vandmollevej.photopack.resources.menu_log_out
 import io.github.vandmollevej.photopack.resources.menu_people
 import io.github.vandmollevej.photopack.resources.menu_settings
 import io.github.vandmollevej.photopack.resources.menu_shared_items
@@ -75,7 +77,7 @@ private enum class Tab(val title: StringResource) {
  * so the buttons stay visible), and a plus above the buttons while photos are marked (requirements R38, R44, R65).
  */
 @Composable
-fun AppShell() {
+fun AppShell(onLogout: () -> Unit = {}) {
     var selected by remember { mutableStateOf(Tab.Photos) }
     var menuOpen by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(ViewMode.Squares) }
@@ -104,7 +106,7 @@ fun AppShell() {
         }
 
         if (menuOpen) {
-            MenuWindow(Modifier.align(Alignment.CenterEnd))
+            MenuWindow(Modifier.align(Alignment.CenterEnd), onLogout)
         }
 
         Column(
@@ -211,7 +213,7 @@ private fun CameraButton(modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuWindow(modifier: Modifier) {
+private fun MenuWindow(modifier: Modifier, onLogout: () -> Unit) {
     Box(
         modifier
             .fillMaxSize()
@@ -232,6 +234,12 @@ private fun MenuWindow(modifier: Modifier) {
             ).forEach { item ->
                 Text(stringResource(item), color = PhotoPackColors.Brown)
             }
+            // Placeholder until Settings exists (docs/DESIGN.md): a plain line at the end of the list.
+            Text(
+                stringResource(Res.string.menu_log_out),
+                color = PhotoPackColors.Brown,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onLogout),
+            )
         }
         // Settings has a fixed icon at the bottom right of the window (R65).
         val settings = stringResource(Res.string.menu_settings)

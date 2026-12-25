@@ -42,3 +42,5 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - Fields in this order: the server (a QuickConnect ID or an address), the DSM user name, the password. A fourth field for the code appears only when DSM asks for it. One button below logs in.
 - Plain text fields and one button of the platform, in the four colours. No logo, picture or other element until the owner decides.
 - Messages are one plain sentence per case, with no error numbers (a wrong password, a blocked address, a code that is required or wrong, two-step verification that DSM demands but the user has not set up, a server that cannot be found).
+- Log out is a plain text line at the end of the list in the menu window, as a placeholder until Settings exists.
+- The login uses the platform's standard text fields with the four colours (a blue frame when a field is in use, the edge colour otherwise, brown text) and one pill-shaped button like the footer buttons. Messages are brown text and nothing else: there is no red.
