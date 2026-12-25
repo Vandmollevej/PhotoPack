@@ -138,3 +138,54 @@ func TestReplaceRemovesVanishedPhotos(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTheSameFolderCannotBeAttachedTwice(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	if err := s.AddFolder(ctx, Folder{ID: "f1", Name: "One", RootPath: "/x/photo"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddFolder(ctx, Folder{ID: "f2", Name: "Two", RootPath: "/x/photo"}); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second folder at the same place: %v", err)
+	}
+	if err := s.AddFolder(ctx, Folder{ID: "f2", Name: "Two", RootPath: "/x/other"}); err != nil {
+		t.Fatalf("another place is fine: %v", err)
+	}
+}
+
+func TestFolderPhotosAreFoundByPathAndMetaIsKept(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	if err := s.AddFolder(ctx, Folder{ID: "f", Name: "F", RootPath: "/x"}); err != nil {
+		t.Fatal(err)
+	}
+	live := photo("a", "f", day(1), "live")
+	live.VideoPath = "a.mov"
+	live.Width, live.Height, live.Size = 40, 20, 1234
+	if err := s.ReplaceFolderPhotos(ctx, "f", []Photo{live, photo("b", "f", day(2), "photo")}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FolderPhotos(ctx, "f")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	a := got["a.jpg"]
+	if a.VideoPath != "a.mov" || a.Width != 40 || a.Height != 20 || a.Size != 1234 || !a.ModTime.Equal(day(1)) {
+		t.Fatalf("the details are kept: %+v", a)
+	}
+	if other, _ := s.FolderPhotos(ctx, "nope"); len(other) != 0 {
+		t.Fatalf("another folder has nothing: %v", other)
+	}
+
+	if v, err := s.Meta(ctx, "index_version"); err != nil || v != "" {
+		t.Fatalf("a setting that was never written: %q %v", v, err)
+	}
+	for _, v := range []string{"1", "2"} {
+		if err := s.SetMeta(ctx, "index_version", v); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Meta(ctx, "index_version"); got != v {
+			t.Fatalf("wrote %q, read %q", v, got)
+		}
+	}
+}

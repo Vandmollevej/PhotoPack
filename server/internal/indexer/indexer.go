@@ -2,8 +2,10 @@
 package indexer
 
 import (
+	"context"
 	"crypto/sha1" // only to make a stable id from folder and path, not for security
 	"encoding/hex"
+	"errors"
 	"image"
 	_ "image/gif"  // register the decoders that image.DecodeConfig needs
 	_ "image/jpeg" // register the decoders that image.DecodeConfig needs
@@ -13,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/exif"
 	"github.com/Vandmollevej/PhotoPack/server/internal/media"
@@ -20,12 +23,33 @@ import (
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
 
+// Version changes whenever the scanner starts to read more, or something different, from the files. An index
+// that was made with another version is read again in full, instead of trusting what it holds.
+const Version = 1
+
 // Scan walks root and returns the photos in it, grouped so a Live Photo is one item.
 // Hidden folders and Synology's system folders (@eaDir, #recycle and so on) are skipped, and symlinks are
 // neither followed nor indexed, so the scan can never leave the folder.
 func Scan(folderID, root string) ([]store.Photo, error) {
+	return ScanWith(context.Background(), folderID, root, nil)
+}
+
+// ScanWith is Scan that can be stopped, and that does not read a file again when it has not changed: known holds
+// what an earlier scan found, by relative path, and an item with the same size and modification time (and the
+// same kind) keeps its date and size from there.
+//
+// It returns an error when the folder itself cannot be read. An empty folder is not an error.
+func ScanWith(ctx context.Context, folderID, root string, known map[string]store.Photo) ([]store.Photo, error) {
+	if info, err := os.Stat(root); err != nil {
+		return nil, err
+	} else if !info.IsDir() {
+		return nil, errors.New("not a folder: " + root)
+	}
 	var paths []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		if err != nil { // something unreadable: skip it and carry on
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
@@ -55,7 +79,12 @@ func Scan(folderID, root string) ([]store.Photo, error) {
 
 	items := media.Group(paths)
 	out := make([]store.Photo, 0, len(items))
-	for _, it := range items {
+	for i, it := range items {
+		if i%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		p := store.Photo{ID: id(folderID, primary(it)), FolderID: folderID, RelPath: primary(it)}
 		switch {
 		case it.Kind == media.Video:
@@ -71,9 +100,11 @@ func Scan(folderID, root string) ([]store.Photo, error) {
 			continue
 		}
 		p.Size = info.Size()
-		p.ModTime = info.ModTime().UTC()
+		p.ModTime = info.ModTime().UTC().Truncate(time.Second) // the index keeps whole seconds
 		p.TakenAt = p.ModTime
-		if p.Media != "video" {
+		if k, ok := known[p.RelPath]; ok && k.Size == p.Size && k.ModTime.Equal(p.ModTime) && k.Media == p.Media && k.VideoPath == p.VideoPath {
+			p.TakenAt, p.Width, p.Height = k.TakenAt, k.Width, k.Height
+		} else if p.Media != "video" {
 			readPhotoDetails(root, &p)
 		}
 		out = append(out, p)

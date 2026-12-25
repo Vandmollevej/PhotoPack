@@ -16,6 +16,7 @@ import (
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
 	"github.com/Vandmollevej/PhotoPack/server/internal/httpapi"
+	"github.com/Vandmollevej/PhotoPack/server/internal/scan"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 	"github.com/Vandmollevej/PhotoPack/server/internal/version"
 )
@@ -41,16 +42,20 @@ func main() {
 	}
 	defer st.Close()
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// Every attached folder is read now and again at an interval, in the background.
+	scanner := scan.New(ctx, st)
+	go scanner.Run(cfg.ScanInterval)
+
 	// The DSM authenticator and permission provider are not written yet (they need a real DSM, see
 	// docs/NAS-TEST-PLAN.md), so the API answers 503 instead of ever running open.
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg, httpapi.Deps{Store: st}).Handler(),
+		Handler:           httpapi.New(cfg, httpapi.Deps{Store: st, Scanner: scanner}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		log.Printf("PhotoPack %s listening on %s", version.Version, cfg.Addr)
@@ -65,4 +70,5 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
+	scanner.Wait() // the scans have been told to stop; the index is closed after they have
 }

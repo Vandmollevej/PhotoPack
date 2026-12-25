@@ -16,9 +16,10 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | EXIF reader (`exif`: date and orientation) and thumbnails (`thumb`: upright, square or original shape, JPEG, PNG, GIF, WebP, TIFF) | Done, with tests |
 | `GET /api/v1/photos/{id}/thumbnail`, `/original` (with ranges) and `/live`, checked against the same rights, with kept thumbnails | Done and tested, including a guest asking for the private folder |
 | HEIC and video thumbnails | Not started (need a HEIC decoder and ffmpeg) |
-| Attach a folder through the API (admin) and scan it on a schedule | Next |
+| Attach a folder through the API (administrators only), choose a folder, and read the folders in the background (when attached, on request and every 15 minutes, with unchanged files skipped) | Done, with tests, including that an administrator sees no photos without a grant from DSM |
+| Upload, the DSM login and the DSM permission provider | Next (the last two need a real DSM 7.4) |
 | DSM permission provider (File Station with the user's session) | Needs a real DSM 7.4, see `NAS-TEST-PLAN.md` |
-| Upload, recycle bin, sharing, Public folder | Not started |
+| Recycle bin, sharing, Public folder | Not started |
 
 ## Mobile app (`app/`)
 

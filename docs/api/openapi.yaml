@@ -95,18 +95,20 @@ paths:
                   $ref: "#/components/schemas/Folder"
     post:
       tags: [folders]
-      summary: Attach an existing shared folder (or a folder inside one) to PhotoPack
+      summary: Attach an existing folder on the NAS to PhotoPack (administrators only)
+      description: |
+        The folder is read in the background after the answer. Being an administrator is only about setting
+        PhotoPack up: it gives no access to what is in the folder. Who may see it comes from DSM.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name, shared_folder]
+              required: [name, path]
               properties:
-                name: { type: string }
-                shared_folder: { type: string, description: Name of the DSM shared folder }
-                subpath: { type: string, description: Optional folder inside the shared folder }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                path: { type: string, description: "Absolute path on the NAS, for example /volume1/photo. It must be a folder inside one of the allowed places: not a whole volume, not a system folder (@eaDir, #recycle, ...), and not a link that leaves the allowed places." }
       responses:
         "201":
           description: Attached
@@ -114,6 +116,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Folder"
+        "400":
+          description: The folder does not exist or cannot be attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: This folder is already attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /folders/{folderId}/scan:
+    post:
+      tags: [folders]
+      summary: Read a folder again (administrators only)
+      description: The folders are also read by themselves at an interval. The answer comes at once; the reading happens in the background.
+      parameters:
+        - $ref: "#/components/parameters/FolderId"
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: queued }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /admin/directories:
+    get:
+      tags: [folders]
+      summary: The folders an administrator can choose from when attaching one
+      description: Without a path it lists the allowed places that exist on this NAS. With a path it lists the sub-folders of that folder, without hidden and system folders and without links.
+      parameters:
+        - { name: path, in: query, schema: { type: string }, description: "An allowed place or a folder inside one. Leave it out to start." }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, directories]
+                properties:
+                  path: { type: string, description: The real path that was listed. Empty when the allowed places are listed. }
+                  directories:
+                    type: array
+                    description: Folder names (or full paths when the allowed places are listed).
+                    items: { type: string }
+        "400":
+          description: The folder does not exist or cannot be listed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403":
           $ref: "#/components/responses/Forbidden"
   /folders/{folderId}/items:
