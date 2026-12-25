@@ -1,18 +1,15 @@
 package io.github.vandmollevej.photopack.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,8 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,7 +41,6 @@ import org.jetbrains.compose.resources.stringResource
 
 // UNSPECIFIED: no look has been given for the login yet. Plain text fields and one button of the platform, in the four
 // colours, and nothing else (see docs/DESIGN.md).
-private val ButtonHeight = 44.dp
 
 /**
  * The login: the server (a QuickConnect ID or an address), the DSM user name and the password, and a fourth field for
@@ -163,18 +157,7 @@ private fun LoginField(
     )
 }
 
-/** The same pill as the footer buttons: blue with cream text. */
 @Composable
 private fun LoginButton(enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(ButtonHeight)
-            .clip(CircleShape)
-            .background(PhotoPackColors.RoyalBlue)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(stringResource(Res.string.login_button), color = PhotoPackColors.Cream)
-    }
+    PillButton(Res.string.login_button, onClick, Modifier.fillMaxWidth(), enabled)
 }

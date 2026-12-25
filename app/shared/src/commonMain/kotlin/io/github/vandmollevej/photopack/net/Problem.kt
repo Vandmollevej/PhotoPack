@@ -34,6 +34,24 @@ enum class Problem {
     PasswordExpired,
     PasswordMustChange,
 
+    /** DSM has ended the login: it timed out, or the user logged in somewhere else. */
+    SessionEnded,
+
+    /** DSM answered, but PhotoPack is not at its address: not installed, not switched on, or not what was expected. */
+    PhotoPackMissing,
+
+    /** DSM answered, but PhotoPack itself does not: the package is stopped or has crashed. */
+    PhotoPackDown,
+
+    /** PhotoPack could not ask DSM whether the login is good. */
+    LoginCheckFailed,
+
+    /** PhotoPack answered with an error of its own. */
+    ServerFailed,
+
+    /** PhotoPack speaks another version of the API than this app does. */
+    ServerVersion,
+
     /** DSM answered with an error that has no sentence of its own. */
     DsmError,
     Unexpected,
