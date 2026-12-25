@@ -11,6 +11,8 @@ Nothing in PhotoPack is invented. Every colour, size and shape comes from one of
 | Brown | `#62200C` | Mailpack theme |
 | Edge | `#E0D0C0` | Mailpack theme |
 
+Checked on 2026-12-25 against the Mailpack logo itself (1254 x 1254 pixels, measured on the solid pixels): cream (`#F9F2E6`) and royal blue (`#0255C9`) occur in it exactly, brown (`#62200C`) occurs exactly in a few hundred pixels (the text on the leather band), and the edge colour is within 4.5 (of 441) of a common logo colour. The logo is a shaded picture with more than 100,000 colours, so the four values are the base colours of its parts, not the only colours in it.
+
 ## Placeholders (to be replaced when the owner decides)
 
 - Package icon: a blue square with a cream circle, drawn only with the colours above.
