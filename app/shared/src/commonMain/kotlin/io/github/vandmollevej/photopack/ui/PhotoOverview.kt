@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,7 +56,8 @@ fun PhotoOverview(
     bottomPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
-    val sections = groupTimeline(photos, Zoom.Day)
+    // The photos change page by page while they are read, and marking a photo does not change them: group them only then.
+    val sections = remember(photos) { groupTimeline(photos, Zoom.Day) }
     val columns = if (mode == ViewMode.Detail) 1 else 3
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(columns),
