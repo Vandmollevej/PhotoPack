@@ -1,0 +1,9 @@
+#!/bin/sh
+# Writes the default settings the first time. Upgrades keep the existing file.
+VAR=${SYNOPKG_PKGVAR:-/var/packages/PhotoPack/var}
+mkdir -p "$VAR/data"
+[ -f "$VAR/photopack.conf" ] && exit 0
+cat > "$VAR/photopack.conf" <<CONF
+PHOTOPACK_PORT=8765
+CONF
+exit 0

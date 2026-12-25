@@ -1,0 +1,684 @@
+openapi: 3.0.3
+info:
+  title: PhotoPack API
+  version: 0.1.0
+  description: |
+    The HTTP API of the PhotoPack server (a native Synology package).
+    Draft contract for the first version. Access follows the DSM permissions of the logged-in user;
+    PhotoPack is only a layer on top of the shared folders.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: folders
+  - name: photos
+  - name: sync
+  - name: shares
+  - name: public-folder
+  - name: settings
+  - name: setup
+security:
+  - bearerAuth: []
+paths:
+  /info:
+    get:
+      tags: [auth]
+      summary: Server name, version and API version
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, version, api]
+                properties:
+                  name: { type: string, example: PhotoPack }
+                  version: { type: string, example: 0.1.0-0001 }
+                  api: { type: string, example: v1 }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in with a DSM account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: End the session
+      responses:
+        "204": { description: Logged out }
+  /me:
+    get:
+      tags: [auth]
+      summary: The logged-in user
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /folders:
+    get:
+      tags: [folders]
+      summary: Folders the user may see, with the user's rights
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Folder"
+    post:
+      tags: [folders]
+      summary: Attach an existing shared folder (or a folder inside one) to PhotoPack
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, shared_folder]
+              properties:
+                name: { type: string }
+                shared_folder: { type: string, description: Name of the DSM shared folder }
+                subpath: { type: string, description: Optional folder inside the shared folder }
+      responses:
+        "201":
+          description: Attached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /folders/{folderId}/items:
+    post:
+      tags: [folders]
+      summary: Put existing photos into a folder (an album is a folder)
+      parameters:
+        - $ref: "#/components/parameters/FolderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_ids, mode]
+              properties:
+                photo_ids:
+                  type: array
+                  items: { type: string }
+                mode:
+                  type: string
+                  enum: [move, copy]
+                  description: Not decided yet, see docs/OPEN-DECISIONS.md.
+      responses:
+        "200":
+          description: Result per photo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResult"
+  /photos:
+    get:
+      tags: [photos]
+      summary: List photos in time order, optionally filtered
+      parameters:
+        - { name: folder_id, in: query, schema: { type: string }, description: Only this folder. Omit for all photos. }
+        - { name: unfiled, in: query, schema: { type: boolean }, description: Only photos that are in no folder. }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: country, in: query, schema: { type: string }, description: ISO 3166-1 alpha-2 code. }
+        - name: media
+          in: query
+          schema:
+            type: string
+            enum: [photo, live, video, screenshot]
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: A page of photos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Photo"
+                  next_cursor:
+                    type: string
+                    nullable: true
+    post:
+      tags: [photos]
+      summary: Upload an original file, unchanged and with all its metadata
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, sha256]
+              properties:
+                file: { type: string, format: binary }
+                sha256: { type: string, description: "Hex checksum of the file, used to skip duplicates." }
+                folder_id: { type: string, description: "Target folder. Omit to use the user's upload folder setting." }
+                live_video: { type: string, format: binary, description: The video part of a Live Photo. }
+                album_path: { type: string, description: "Phone album the photo came from, kept as a folder." }
+                favorite: { type: boolean, description: Stored as a tag. }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "409":
+          description: The server already has this file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /photos/{photoId}:
+    get:
+      tags: [photos]
+      summary: One photo with its metadata
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /photos/{photoId}/thumbnail:
+    get:
+      tags: [photos]
+      summary: Thumbnail
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+        - name: size
+          in: query
+          schema: { type: string, enum: [small, medium, large], default: medium }
+        - name: fit
+          in: query
+          description: square crops the thumbnail, original keeps the aspect ratio.
+          schema: { type: string, enum: [square, original], default: original }
+      responses:
+        "200":
+          description: Image
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /photos/{photoId}/original:
+    get:
+      tags: [photos]
+      summary: The original file (supports Range requests)
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: The file
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "206": { description: Partial content }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /photos/{photoId}/live:
+    get:
+      tags: [photos]
+      summary: The video part of a Live Photo
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "200":
+          description: Video
+          content:
+            video/quicktime: { schema: { type: string, format: binary } }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /photos/delete:
+    post:
+      tags: [photos]
+      summary: Delete photos, or only their Live part. Uses the shared folder's native DSM recycle bin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_ids]
+              properties:
+                photo_ids:
+                  type: array
+                  items: { type: string }
+                live_only: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Result per photo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResult"
+  /sync/check:
+    post:
+      tags: [sync]
+      summary: Which of these files does the server already have? Drives the sync status per photo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              properties:
+                sha256:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Checksums the server already has
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  known:
+                    type: array
+                    items: { type: string }
+  /shares:
+    get:
+      tags: [shares]
+      summary: Live and dead shares ("Shared items")
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [live, dead, all], default: all }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Share"
+    post:
+      tags: [shares]
+      summary: Share photos or a folder
+      description: Only users with the Share right may share.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Share"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /shares/{shareId}:
+    delete:
+      tags: [shares]
+      summary: Revoke a share
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+  /public-folder:
+    get:
+      tags: [public-folder]
+      summary: The user's Public folder settings
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicFolder"
+    put:
+      tags: [public-folder]
+      summary: Turn the Public folder on or off, make it invite only, edit its virtual folders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicFolder"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicFolder"
+  /settings:
+    get:
+      tags: [settings]
+      summary: The user's settings, shared by all of the user's devices
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    put:
+      tags: [settings]
+      summary: Save the user's settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Settings"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+  /admin/settings:
+    get:
+      tags: [settings]
+      summary: Server-wide settings (administrators only)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSettings"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [settings]
+      summary: Save server-wide settings (administrators only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSettings"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSettings"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /setup:
+    get:
+      tags: [setup]
+      summary: Progress of the setup guide, so it can be resumed
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupState"
+    put:
+      tags: [setup]
+      summary: Save the answers so far
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupState"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupState"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    FolderId:
+      name: folderId
+      in: path
+      required: true
+      schema: { type: string }
+    PhotoId:
+      name: photoId
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Unauthorized:
+      description: Not logged in
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: DSM does not give the user this right
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found, or hidden from this user
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Session:
+      type: object
+      required: [token, expires_at, user]
+      properties:
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+        user: { $ref: "#/components/schemas/User" }
+    User:
+      type: object
+      required: [id, name, is_admin]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        is_admin: { type: boolean }
+        groups:
+          type: array
+          items: { type: string }
+    Rights:
+      type: object
+      description: Read, Upload and Delete follow the DSM shared folder permissions. Share is a PhotoPack right.
+      required: [read, upload, delete, share]
+      properties:
+        read: { type: boolean }
+        upload: { type: boolean }
+        delete: { type: boolean }
+        share: { type: boolean }
+    Folder:
+      type: object
+      required: [id, name, kind, rights]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind:
+          type: string
+          enum: [shared, personal, public]
+        parent_id: { type: string, nullable: true }
+        rights: { $ref: "#/components/schemas/Rights" }
+    Photo:
+      type: object
+      required: [id, taken_at, media, width, height]
+      properties:
+        id: { type: string }
+        folder_id: { type: string, nullable: true }
+        name: { type: string }
+        title: { type: string, nullable: true }
+        taken_at: { type: string, format: date-time }
+        media:
+          type: string
+          enum: [photo, live, video]
+        screenshot: { type: boolean }
+        width: { type: integer }
+        height: { type: integer }
+        country: { type: string, nullable: true, description: ISO 3166-1 alpha-2 code. }
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
+        favorite: { type: boolean }
+        tags:
+          type: array
+          items: { type: string }
+        synced: { type: boolean, description: Whether the server has the file (drives the sync status). }
+    BatchResult:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [photo_id, ok]
+            properties:
+              photo_id: { type: string }
+              ok: { type: boolean }
+              error: { type: string }
+    ShareRequest:
+      type: object
+      required: [kind]
+      properties:
+        photo_ids:
+          type: array
+          items: { type: string }
+        folder_id: { type: string }
+        kind:
+          type: string
+          enum: [link, users, group]
+        expires_in_days:
+          type: integer
+          nullable: true
+          description: null means no expiry.
+        password: { type: string, format: password, description: Protects the link so others cannot get in. }
+        one_time_download: { type: boolean }
+        recipients:
+          type: array
+          description: Names, mail addresses or phone numbers of the invited people.
+          items: { type: string }
+        user_ids:
+          type: array
+          items: { type: string }
+        group: { type: string }
+    Share:
+      type: object
+      required: [id, kind, created_at, state]
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [link, users, group]
+        url:
+          type: string
+          nullable: true
+          description: The page URL for a link share. Long random token, HTTPS only, not indexable.
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, nullable: true }
+        state:
+          type: string
+          enum: [live, dead]
+        one_time_download: { type: boolean }
+        password_protected: { type: boolean }
+        recipients:
+          type: array
+          items: { type: string }
+    PublicFolder:
+      type: object
+      required: [enabled, invite_only]
+      properties:
+        enabled: { type: boolean }
+        invite_only: { type: boolean, description: "Closed. The same folder, but only invited people get in." }
+        url: { type: string, nullable: true }
+        virtual_folders:
+          type: array
+          description: Fictitious folders. They only point at photos and exist only in the Public folder.
+          items:
+            type: object
+            required: [name, photo_ids]
+            properties:
+              name: { type: string }
+              photo_ids:
+                type: array
+                items: { type: string }
+    Settings:
+      type: object
+      properties:
+        upload_target:
+          type: string
+          enum: [personal, shared]
+        personal_folder_id: { type: string, nullable: true, description: Defaults to the DSM home folder. }
+        shared_folder_id: { type: string, nullable: true, description: Defaults to the photo folder. }
+        screenshots_in_own_folder: { type: boolean }
+        show_original_format: { type: boolean }
+        landscape_rotated: { type: boolean }
+        view_mode:
+          type: string
+          enum: [squares, actual_size, adapted, detail]
+        auto_remove_from_phone: { type: boolean }
+        cache_max_mb: { type: integer }
+        cache_days: { type: integer, nullable: true }
+    AdminSettings:
+      type: object
+      properties:
+        users_can_delete_others_photos: { type: boolean }
+    SetupState:
+      type: object
+      required: [step, completed]
+      properties:
+        step: { type: string }
+        completed: { type: boolean }
+        answers:
+          type: object
+          additionalProperties: true

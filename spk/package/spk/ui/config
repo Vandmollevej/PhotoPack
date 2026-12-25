@@ -1,0 +1,13 @@
+{
+	".url": {
+		"SYNO.SDS.PhotoPack": {
+			"type": "url",
+			"title": "PhotoPack",
+			"icon": "PACKAGE_ICON_256.PNG",
+			"protocol": "http",
+			"port": "8765",
+			"url": "/",
+			"urlTarget": "_syno_photopack"
+		}
+	}
+}
