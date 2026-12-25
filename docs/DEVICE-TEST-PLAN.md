@@ -26,3 +26,16 @@ CI can only look inside the archive. Nothing has been run on a phone yet, so the
 1. The app opens without stopping. (A crash at start on a Pro model of the iPhone would mean the key `CADisableMinimumFrameDurationOnPhone` is missing.)
 2. The three buttons say Photos, Albums and Delte, and the burger menu shows its texts. (Empty or missing texts would mean the Compose resources were not copied into the app.)
 3. Hold a finger on a photo frame: it is marked, and a plus appears above the buttons. The button at the top right steps through the four views.
+
+## Login (first build that has it)
+
+Do this on the real iPhone (and later on an Android phone) with the owner's own DSM. Nothing is changed on the NAS: it is only a login.
+
+1. The app opens on the login screen: three fields (server, user name, password) and a button.
+2. Type the domain name of the NAS (with its port, for example `:5001`, unless DSM is reached on 443) and a DSM user: the app shows that it is working and then the app itself, with demo photos.
+3. Close the app completely and open it again: it logs in by itself. In the menu, "Log out" brings the login screen back with the server and user name filled in.
+4. A wrong password: one plain sentence, no numbers. The field is empty again.
+5. A user with two-step verification: the code field appears and the sentence asks for the code. A wrong code is told. A right code logs in. After that, closing and opening the app does not ask for the code again (DSM remembers the phone: see DSM, Personal, Security, Trusted devices).
+6. Turn on airplane mode and open the app: the login screen says that the server cannot be reached, and a button press with an empty password field works again when the connection is back.
+7. A QuickConnect ID instead of the domain name: write down what happens (it is expected to work when the NAS has a domain name or DDNS that the lookup returns, and to say that the NAS cannot be reached directly when it does not).
+8. An IP address instead of the domain name: the certificate message appears (that is expected).

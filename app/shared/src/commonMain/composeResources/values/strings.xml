@@ -10,10 +10,38 @@
     <string name="menu_people">People</string>
     <string name="menu_face_training">Face training</string>
     <string name="menu_settings">Settings</string>
+    <string name="menu_log_out">Log out</string>
     <string name="empty_screen">Nothing here yet</string>
     <string name="view_squares">Squares</string>
     <string name="view_actual_size">Actual size</string>
     <string name="view_adapted">Adapted</string>
     <string name="view_detail">Detail</string>
     <string name="plus">Add</string>
+
+    <string name="login_server">QuickConnect ID or address</string>
+    <string name="login_account">User name</string>
+    <string name="login_password">Password</string>
+    <string name="login_code">Verification code</string>
+    <string name="login_button">Log in</string>
+    <string name="login_working">Connecting…</string>
+
+    <string name="problem_server_empty">Enter a QuickConnect ID or an address.</string>
+    <string name="problem_server_plain_http">Only secure addresses (https) can be used.</string>
+    <string name="problem_server_invalid">That is not a valid QuickConnect ID or address.</string>
+    <string name="problem_quickconnect_not_found">No NAS with that QuickConnect ID was found.</string>
+    <string name="problem_no_direct_route">The NAS was found, but it cannot be reached directly. PhotoPack cannot use the QuickConnect relay. Use a domain name that reaches the NAS from the internet, a VPN, or the home network.</string>
+    <string name="problem_unreachable">The server cannot be reached. Check the address, the internet connection, and that the port is open to the internet.</string>
+    <string name="problem_certificate">This phone does not trust the certificate of the server. Use the domain name that the certificate was made for, not an IP address.</string>
+    <string name="problem_not_dsm">Something answered, but it is not the Synology DSM that was asked for.</string>
+    <string name="problem_wrong_credentials">Wrong user name or password.</string>
+    <string name="problem_account_disabled">This account is disabled in DSM.</string>
+    <string name="problem_no_permission">This account is not allowed to sign in.</string>
+    <string name="problem_code_required">DSM asks for a verification code. Enter the code from your authenticator app.</string>
+    <string name="problem_wrong_code">The verification code is wrong. Try the next code.</string>
+    <string name="problem_two_step_enforced">DSM requires two-step verification for this account.</string>
+    <string name="problem_ip_blocked">DSM has blocked this connection after too many failed attempts.</string>
+    <string name="problem_password_expired">The password has expired. Change it in DSM.</string>
+    <string name="problem_password_must_change">DSM requires a new password. Change it in DSM.</string>
+    <string name="problem_dsm_error">DSM answered with an error.</string>
+    <string name="problem_unexpected">Something unexpected happened. Try again.</string>
 </resources>

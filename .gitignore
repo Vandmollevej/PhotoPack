@@ -29,3 +29,7 @@ local.properties
 # Python
 __pycache__/
 *.pyc
+
+# Gradle and Kotlin
+.gradle/
+.kotlin/
