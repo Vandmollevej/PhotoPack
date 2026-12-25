@@ -25,3 +25,7 @@ dist/
 *.key
 AuthKey_*
 local.properties
+
+# Python
+__pycache__/
+*.pyc
