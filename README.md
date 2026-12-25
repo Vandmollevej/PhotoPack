@@ -1,0 +1,28 @@
+# PhotoPack
+
+PhotoPack er lavet, fordi Synology Photos stinker og er fuldkommen rådden.
+
+PhotoPack is an open source photo app for Synology NAS owners: an iPhone app, an Android app and a native Synology package (no Docker) that works as a layer on top of your own DSM folders and permissions.
+
+> **I am looking for collaborators on this project.**
+> If you want to help with the server package, the iPhone app, the Android app, design or testing, open an issue or a pull request.
+
+## Status
+
+Work in progress. Nothing is released yet.
+
+## Goals
+
+- Show **all** photos in your folders, including old ones, without importing them first.
+- Use real Synology **Shared Folders** for folders and permissions, so DSM stays in control and PhotoPack is only a layer on top.
+- Attach several existing folders to the app. A photo folder can be anywhere on the NAS.
+- One automatic sync from the phone, with a clear status for every photo.
+- Share folders by link (with expiry) or with users and groups, also for people without an account.
+- Choose which folders to show on the phone, with a cache you control.
+- Keep the original photo format and all metadata.
+- Tools for naming, with a log and rollback.
+- Optional face recognition that learns from your choices.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

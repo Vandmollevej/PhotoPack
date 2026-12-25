@@ -1,0 +1,27 @@
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Build output
+build/
+dist/
+*.spk
+*.apk
+*.aab
+*.ipa
+
+# Secrets and signing material: never commit these
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.jks
+*.keystore
+*.pem
+*.key
+AuthKey_*
+local.properties
