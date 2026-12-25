@@ -1,0 +1,210 @@
+package httpapi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/Vandmollevej/PhotoPack/server/internal/access"
+	"github.com/Vandmollevej/PhotoPack/server/internal/exif"
+	"github.com/Vandmollevej/PhotoPack/server/internal/pathsafe"
+	"github.com/Vandmollevej/PhotoPack/server/internal/store"
+	"github.com/Vandmollevej/PhotoPack/server/internal/thumb"
+)
+
+// thumbVersion goes into the cache key, so changing how thumbnails are made never serves old ones.
+const thumbVersion = 1
+
+// thumbSizes are the sizes a client may ask for: the longest side in pixels.
+var thumbSizes = map[string]int{"small": 200, "medium": 400, "large": 1000}
+
+// contentTypes are the types the server answers with. They are set from the file name, never guessed from the
+// content, and responses carry nosniff, so a file can never be shown as something it is not.
+var contentTypes = map[string]string{
+	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+	".heic": "image/heic", ".heif": "image/heif", ".tif": "image/tiff", ".tiff": "image/tiff", ".dng": "image/x-adobe-dng",
+	".mov": "video/quicktime", ".mp4": "video/mp4", ".m4v": "video/x-m4v", ".avi": "video/x-msvideo",
+	".mkv": "video/x-matroska", ".3gp": "video/3gpp",
+}
+
+// thumbnailable are the file types the thumbnail maker can read. HEIC, RAW and video need more work (see docs).
+var thumbnailable = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".tif": true, ".tiff": true,
+}
+
+func extOf(rel string) string { return strings.ToLower(path.Ext(rel)) }
+
+func contentType(rel string) string {
+	if t, ok := contentTypes[extOf(rel)]; ok {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+// original sends the original file. Range requests work, so a video can be played and a download can be resumed.
+func (s *Server) original(w http.ResponseWriter, r *http.Request, u access.User) {
+	p, folder, ok := s.readable(w, r, u)
+	if !ok {
+		return
+	}
+	serveFile(w, r, folder, p.RelPath)
+}
+
+// live sends the video part of a Live Photo.
+func (s *Server) live(w http.ResponseWriter, r *http.Request, u access.User) {
+	p, folder, ok := s.readable(w, r, u)
+	if !ok {
+		return
+	}
+	if p.VideoPath == "" {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	serveFile(w, r, folder, p.VideoPath)
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, folder store.Folder, rel string) {
+	f, err := pathsafe.Open(folder.RootPath, rel)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	name := path.Base(rel)
+	w.Header().Set("Content-Type", contentType(rel))
+	if cd := mime.FormatMediaType("inline", map[string]string{"filename": name}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
+// fileError answers for a file that could not be opened. A path that leaves the folder looks like a missing file.
+func fileError(w http.ResponseWriter, err error) {
+	if errors.Is(err, pathsafe.ErrOutside) || errors.Is(err, fs.ErrNotExist) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "could not open the file")
+}
+
+// thumbnail sends a JPEG thumbnail, turned upright. size is small, medium or large; fit is original or square.
+func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request, u access.User) {
+	q := r.URL.Query()
+	sizeName := q.Get("size")
+	if sizeName == "" {
+		sizeName = "medium"
+	}
+	size, ok := thumbSizes[sizeName]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "size must be small, medium or large")
+		return
+	}
+	fit := thumb.FitOriginal
+	switch q.Get("fit") {
+	case "", "original":
+	case "square":
+		fit = thumb.FitSquare
+	default:
+		writeError(w, http.StatusBadRequest, "fit must be original or square")
+		return
+	}
+
+	p, folder, ok := s.readable(w, r, u)
+	if !ok {
+		return
+	}
+	if p.Media == "video" || !thumbnailable[extOf(p.RelPath)] {
+		writeError(w, http.StatusUnsupportedMediaType, "there is no thumbnail for this file type yet")
+		return
+	}
+
+	cachePath := ""
+	if s.thumbDir != "" {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d|%s|%d|%d|%d|%d", thumbVersion, p.ID, size, fit, p.Size, p.ModTime.Unix())))
+		key := hex.EncodeToString(sum[:])
+		cachePath = filepath.Join(s.thumbDir, key[:2], key+".jpg")
+		if f, err := os.Open(cachePath); err == nil {
+			defer f.Close()
+			sendThumbnail(w, r, p, f)
+			return
+		}
+	}
+
+	// Decoding a big photo uses a lot of memory, so only a few run at once; the rest wait their turn.
+	select {
+	case s.thumbSem <- struct{}{}:
+		defer func() { <-s.thumbSem }()
+	case <-r.Context().Done():
+		return
+	}
+
+	src, err := pathsafe.Open(folder.RootPath, p.RelPath)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	defer src.Close()
+	orientation := 1
+	if ext := extOf(p.RelPath); ext == ".jpg" || ext == ".jpeg" {
+		if info, err := src.Stat(); err == nil {
+			if x, ok := exif.Read(src, info.Size()); ok {
+				orientation = x.Orientation
+			}
+		}
+	}
+	data, err := thumb.Render(src, orientation, thumb.Options{Size: size, Fit: fit})
+	switch {
+	case errors.Is(err, thumb.ErrUnsupported):
+		writeError(w, http.StatusUnsupportedMediaType, "there is no thumbnail for this file type yet")
+		return
+	case errors.Is(err, thumb.ErrBroken):
+		writeError(w, http.StatusUnprocessableEntity, "the picture could not be decoded")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not make the thumbnail")
+		return
+	}
+	if cachePath != "" {
+		writeCache(cachePath, data)
+	}
+	sendThumbnail(w, r, p, bytes.NewReader(data))
+}
+
+func sendThumbnail(w http.ResponseWriter, r *http.Request, p store.Photo, content io.ReadSeeker) {
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeContent(w, r, "thumbnail.jpg", p.ModTime, content)
+}
+
+// writeCache keeps a finished thumbnail. It is best effort: a thumbnail that cannot be kept is simply made again.
+func writeCache(cachePath string, data []byte) {
+	dir := filepath.Dir(cachePath)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil || os.Rename(tmp.Name(), cachePath) != nil {
+		_ = os.Remove(tmp.Name())
+	}
+}

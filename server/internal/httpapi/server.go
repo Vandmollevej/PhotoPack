@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -29,13 +30,22 @@ type Deps struct {
 
 // Server holds the dependencies of the HTTP handlers.
 type Server struct {
-	cfg  config.Config
-	deps Deps
+	cfg      config.Config
+	deps     Deps
+	thumbDir string        // where finished thumbnails are kept; empty means they are not kept
+	thumbSem chan struct{} // limits how many pictures are decoded at the same time
 }
+
+// maxThumbJobs is how many pictures may be decoded at once: decoding a large photo uses a lot of memory.
+const maxThumbJobs = 2
 
 // New creates a server.
 func New(cfg config.Config, deps Deps) *Server {
-	return &Server{cfg: cfg, deps: deps}
+	s := &Server{cfg: cfg, deps: deps, thumbSem: make(chan struct{}, maxThumbJobs)}
+	if cfg.DataDir != "" {
+		s.thumbDir = filepath.Join(cfg.DataDir, "thumbs")
+	}
+	return s
 }
 
 // Handler returns the root handler with all routes.
@@ -46,13 +56,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/folders", s.withUser(s.folders))
 	mux.HandleFunc("GET /api/v1/photos", s.withUser(s.photos))
 	mux.HandleFunc("GET /api/v1/photos/{id}", s.withUser(s.photo))
-	return noIndex(mux)
+	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", s.withUser(s.thumbnail))
+	mux.HandleFunc("GET /api/v1/photos/{id}/original", s.withUser(s.original))
+	mux.HandleFunc("GET /api/v1/photos/{id}/live", s.withUser(s.live))
+	return secureHeaders(mux)
 }
 
-// noIndex keeps search engines away from every response (requirement R64).
-func noIndex(next http.Handler) http.Handler {
+// secureHeaders keeps search engines away from every response (requirement R64) and stops browsers from
+// guessing what a file is: a file is only ever shown as the type the server says it is.
+func secureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -228,21 +243,44 @@ func (s *Server) photos(w http.ResponseWriter, r *http.Request, u access.User) {
 }
 
 func (s *Server) photo(w http.ResponseWriter, r *http.Request, u access.User) {
-	p, err := s.deps.Store.PhotoByID(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "not found")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not read the photo")
-		return
-	}
-	// Without the right to read the folder the photo does not exist for the user: same answer as for a missing id.
-	if err := access.Authorize(r.Context(), s.deps.Access, u, access.FolderID(p.FolderID), access.Read); err != nil {
-		writeError(w, http.StatusNotFound, "not found")
+	p, _, ok := s.readable(w, r, u)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, toPhotoJSON(p))
+}
+
+// readable finds the photo and its folder and checks that the user may read it. On failure it has already answered.
+// Without the right to read the folder the photo does not exist for the user: the answer is the same as for a missing id.
+func (s *Server) readable(w http.ResponseWriter, r *http.Request, u access.User) (store.Photo, store.Folder, bool) {
+	p, err := s.deps.Store.PhotoByID(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return store.Photo{}, store.Folder{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the photo")
+		return store.Photo{}, store.Folder{}, false
+	}
+	switch err := access.Authorize(r.Context(), s.deps.Access, u, access.FolderID(p.FolderID), access.Read); {
+	case err == nil:
+	case errors.Is(err, access.ErrNotFound), errors.Is(err, access.ErrForbidden):
+		writeError(w, http.StatusNotFound, "not found")
+		return store.Photo{}, store.Folder{}, false
+	default:
+		writeError(w, http.StatusInternalServerError, "could not check the rights")
+		return store.Photo{}, store.Folder{}, false
+	}
+	folder, err := s.deps.Store.Folder(r.Context(), p.FolderID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
+		return store.Photo{}, store.Folder{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the folder")
+		return store.Photo{}, store.Folder{}, false
+	}
+	return p, folder, true
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

@@ -53,6 +53,9 @@ func TestInfo(t *testing.T) {
 func TestNoIndexHeaderOnEveryResponse(t *testing.T) {
 	for _, path := range []string{"/healthz", "/api/v1/info", "/api/v1/photos", "/does-not-exist"} {
 		rec := get(newPlain(), path, "")
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("%s: X-Content-Type-Options = %q", path, got)
+		}
 		if got := rec.Header().Get("X-Robots-Tag"); got != "noindex, nofollow, noarchive" {
 			t.Fatalf("%s: X-Robots-Tag = %q", path, got)
 		}
