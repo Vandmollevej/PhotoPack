@@ -39,6 +39,25 @@ check "a plain line" '** EXPORT SUCCEEDED **' '** EXPORT SUCCEEDED **'
 check "a line with a version and a path" 'Exported PhotoPack to: /Users/runner/work/_temp/export (0.1.0)' 'Exported PhotoPack to: /Users/runner/work/_temp/export (0.1.0)'
 check "an empty line" '' ''
 
+# --- a filter that is broken must hide the output, read all of it, and still succeed: it must never stop a release
+status=0
+out=$(printf 'jane.doe@example.com\nsecond line\n' | REDACT_SED=false bash "$script") || status=$?
+if [ "$status" -eq 0 ] && grep -qF "the log filter failed" <<< "$out" && ! grep -qF "jane.doe" <<< "$out" && ! grep -qF "second line" <<< "$out"; then
+  echo "ok: a broken filter hides everything and succeeds"
+else
+  echo "FAIL: a broken filter hides everything and succeeds (status $status): $out"
+  failures=$((failures + 1))
+fi
+
+# A lot of output, more than a pipe holds: the writer must not be stopped by a closed pipe.
+codes=$( (seq 1 100000 | REDACT_SED=false bash "$script" > /dev/null; echo "${PIPESTATUS[0]} ${PIPESTATUS[1]}") )
+if [ "$codes" = "0 0" ]; then
+  echo "ok: a broken filter still reads everything that is written to it"
+else
+  echo "FAIL: a broken filter still reads everything that is written to it (exit codes: $codes)"
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
   exit 1
