@@ -13,6 +13,7 @@ Work in progress. Nothing is released yet.
 
 - `server/` is the Go server, and `spk/` builds it into a Synology package (`.spk`). CI builds the package on every change.
 - `docs/` holds the open decisions, the NAS test plan and the design sources.
+- `app/` is the Kotlin Multiplatform app (Compose Multiplatform) for Android and iPhone. CI builds the Android debug app and the iPhone framework on every change.
 
 ## Goals
 
