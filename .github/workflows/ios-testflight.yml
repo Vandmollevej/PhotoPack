@@ -1,0 +1,80 @@
+name: ios-testflight
+
+# Starts only when someone runs it by hand (Actions -> ios-testflight -> Run workflow, or
+# `gh workflow run ios-testflight.yml --ref main`). It builds a signed iPhone app and uploads it to TestFlight.
+# It needs four repository secrets, see docs/TESTFLIGHT.md. It has not been run yet: the Apple side has to exist first.
+on:
+  workflow_dispatch:
+
+jobs:
+  testflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Check the secrets
+        run: |
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!v}" ]; then
+              echo "::error::The repository secret $v is missing. See docs/TESTFLIGHT.md."
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the Kotlin framework for iPhone
+        working-directory: app
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :shared:linkReleaseFrameworkIosArm64
+
+      - name: Generate the Xcode project
+        working-directory: app/iosApp
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Archive and upload to TestFlight
+        working-directory: app/iosApp
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+
+          xcodebuild archive -project PhotoPack.xcodeproj -scheme PhotoPack -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" "${AUTH[@]}"
+
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PhotoPack.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
