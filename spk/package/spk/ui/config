@@ -4,9 +4,9 @@
 			"type": "url",
 			"title": "PhotoPack",
 			"icon": "PACKAGE_ICON_256.PNG",
-			"protocol": "http",
-			"port": "8765",
-			"url": "/",
+			"protocol": "https",
+			"port": "5001",
+			"url": "/photopack/api/v1/info",
 			"urlTarget": "_syno_photopack"
 		}
 	}

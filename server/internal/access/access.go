@@ -40,12 +40,28 @@ func (r Rights) Has(x Right) bool {
 	return false
 }
 
+// Session is what DSM gave the user at login. It is a secret: it is only ever passed on to DSM, to ask what the user may
+// do, and it is never logged, stored or sent to a client. Printing it (with %v, %+v or %#v) shows nothing of it.
+type Session struct {
+	SID     string // DSM's session id (the "id" cookie)
+	Token   string // DSM's token against cross-site requests (the X-SYNO-TOKEN header), when there is one
+	Address string // the address the phone is on, as seen by DSM's web server
+}
+
+// String implements fmt.Stringer and hides the secret.
+func (Session) String() string { return "session(hidden)" }
+
+// GoString hides the secret in %#v.
+func (Session) GoString() string { return "session(hidden)" }
+
 // User is a logged-in DSM account.
 type User struct {
 	ID     string
 	Name   string
 	Admin  bool
 	Groups []string
+	// Session is how DSM was asked who the user is, and is asked again what the user may do.
+	Session Session
 }
 
 // FolderID identifies an attached folder.
@@ -56,6 +72,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrForbidden is returned when the user may read the folder but lacks the needed right.
 	ErrForbidden = errors.New("forbidden")
+	// ErrAuthUnavailable is returned when it cannot be found out who the caller is, because DSM cannot be asked. It is
+	// not the caller's fault, and it is not the same as not being logged in.
+	ErrAuthUnavailable = errors.New("authentication is not available")
 )
 
 // Provider tells what a user may do in a folder. The DSM implementation asks DSM; tests use Fake.
