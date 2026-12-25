@@ -26,3 +26,11 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - Menu window: opens from the right side, leaves a strip on the left (the width of the footer buttons) so the buttons stay visible. Settings has a fixed blue round placeholder at the bottom right of the window.
 - No icon sets yet: the shapes above are drawn with plain boxes. SF Symbols (iPhone) and Material Symbols (Android) will be used as marked placeholders when icons are needed.
 - App identifier `io.github.vandmollevej.photopack` is a placeholder (see `OPEN-DECISIONS.md`).
+
+## Photo overview placeholders
+
+- Each photo is drawn as an empty frame in the edge colour, in its real shape, until pictures are loaded from a server. A marked photo gets a 3 dp blue border.
+- Sections are one per day, with the date as plain brown text. Three columns, 4 dp between the frames; one column in the detail view.
+- The view button at the top right is a pill with the name of the current view (Squares, Actual size, Adapted, Detail). No icon design exists yet.
+- The plus above the footer buttons is a bare blue "+" without background, as wide and high as a footer button. It has no action yet.
+- Holding a finger on a photo marks it. A tap marks or unmarks once something is marked.

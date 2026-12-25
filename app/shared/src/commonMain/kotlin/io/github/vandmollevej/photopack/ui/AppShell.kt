@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.vandmollevej.photopack.domain.FakePhotoRepository
+import io.github.vandmollevej.photopack.domain.Photo
+import io.github.vandmollevej.photopack.domain.Selection
+import io.github.vandmollevej.photopack.domain.ViewMode
+import io.github.vandmollevej.photopack.domain.samplePhotos
 import io.github.vandmollevej.photopack.resources.Res
 import io.github.vandmollevej.photopack.resources.camera
 import io.github.vandmollevej.photopack.resources.empty_screen
@@ -36,9 +43,14 @@ import io.github.vandmollevej.photopack.resources.menu_people
 import io.github.vandmollevej.photopack.resources.menu_settings
 import io.github.vandmollevej.photopack.resources.menu_shared_items
 import io.github.vandmollevej.photopack.resources.menu_sharing
+import io.github.vandmollevej.photopack.resources.plus
 import io.github.vandmollevej.photopack.resources.tab_albums
 import io.github.vandmollevej.photopack.resources.tab_photos
 import io.github.vandmollevej.photopack.resources.tab_shared
+import io.github.vandmollevej.photopack.resources.view_actual_size
+import io.github.vandmollevej.photopack.resources.view_adapted
+import io.github.vandmollevej.photopack.resources.view_detail
+import io.github.vandmollevej.photopack.resources.view_squares
 import io.github.vandmollevej.photopack.theme.PhotoPackColors
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -48,6 +60,7 @@ private val ButtonWidth = 96.dp
 private val ButtonHeight = 44.dp
 private val EdgePadding = 16.dp
 private val FooterStrip = ButtonWidth + EdgePadding * 2
+private val FooterHeight = 280.dp
 
 /** The three footer buttons, from top to bottom: Photos, Albums, Delte. */
 private enum class Tab(val title: StringResource) {
@@ -58,17 +71,36 @@ private enum class Tab(val title: StringResource) {
 
 /**
  * The shell of the app: three round buttons stacked at the bottom left, a round camera button at the bottom right,
- * and a burger button above the stack that opens a window from the right side. The window stops short of the
- * left side so the buttons stay visible (requirements R38 and R65).
+ * a burger button above the stack that opens a window from the right side (the window stops short of the left side
+ * so the buttons stay visible), and a plus above the buttons while photos are marked (requirements R38, R44, R65).
  */
 @Composable
 fun AppShell() {
     var selected by remember { mutableStateOf(Tab.Photos) }
     var menuOpen by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(ViewMode.Squares) }
+    var selection by remember { mutableStateOf(Selection()) }
+    var photos by remember { mutableStateOf(emptyList<Photo>()) }
+
+    // Demo photos until the app talks to a server.
+    val repository = remember { FakePhotoRepository(samplePhotos()) }
+    LaunchedEffect(repository) { photos = repository.photos() }
 
     Box(Modifier.fillMaxSize().background(PhotoPackColors.Cream)) {
-        Box(Modifier.align(Alignment.Center)) {
-            Text(stringResource(Res.string.empty_screen), color = PhotoPackColors.Brown)
+        if (selected == Tab.Photos) {
+            PhotoOverview(
+                photos = photos,
+                mode = mode,
+                selection = selection,
+                onSelectionChange = { selection = it },
+                bottomPadding = FooterHeight,
+                modifier = Modifier.padding(top = 64.dp),
+            )
+            ViewModeButton(mode, onClick = { mode = mode.next() }, modifier = Modifier.align(Alignment.TopEnd).padding(EdgePadding))
+        } else {
+            Box(Modifier.align(Alignment.Center)) {
+                Text(stringResource(Res.string.empty_screen), color = PhotoPackColors.Brown)
+            }
         }
 
         if (menuOpen) {
@@ -80,12 +112,50 @@ fun AppShell() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BurgerButton(onClick = { menuOpen = !menuOpen })
+            if (selection.isSelecting) {
+                PlusButton()
+            }
             Tab.entries.forEach { tab ->
                 TabButton(tab = tab, selected = tab == selected, onClick = { selected = tab })
             }
         }
 
         CameraButton(Modifier.align(Alignment.BottomEnd).padding(EdgePadding), onClick = {})
+    }
+}
+
+@Composable
+private fun ViewModeButton(mode: ViewMode, onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(
+        when (mode) {
+            ViewMode.Squares -> Res.string.view_squares
+            ViewMode.ActualSize -> Res.string.view_actual_size
+            ViewMode.Adapted -> Res.string.view_adapted
+            ViewMode.Detail -> Res.string.view_detail
+        },
+    )
+    Box(
+        modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .border(1.dp, PhotoPackColors.Edge, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = PhotoPackColors.Brown)
+    }
+}
+
+/** A bare plus without a background, as wide and high as a footer button. It has no action yet. */
+@Composable
+private fun PlusButton() {
+    val label = stringResource(Res.string.plus)
+    Box(
+        Modifier.width(ButtonWidth).height(ButtonHeight).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("+", color = PhotoPackColors.RoyalBlue, fontSize = 32.sp)
     }
 }
 
