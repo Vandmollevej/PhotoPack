@@ -32,7 +32,8 @@ What exists, what is checked, and what is next. Updated 2026-12-25. Nothing has 
 | Photo overview with the four views and marking (demo photos) | Done, compiles in CI, not run on a phone |
 | Full screen view, footer editing, setup guide | Next |
 | TestFlight workflow (manual) | First upload done on 2026-12-25 (0.1.0, build 2), processed and ready in App Store Connect. Archives without signing, signs ad hoc, and gets its real signature when the archive is exported (no registered iPhone needed). It checks Xcode, the secrets and the app record first, and a second job waits until Apple has processed the build. CI builds and checks the same archive on pull requests. See `TESTFLIGHT.md` |
-| Network layer, sync, removal from the phone | Not started |
+| Login with a QuickConnect ID or an address, a DSM user name and password, and the code of two-step verification | Planned, see `OPEN-DECISIONS.md`. The app has no network layer yet: it shows demo photos |
+| Network layer (finding the server, the PhotoPack API), sync, removal from the phone | Not started |
 
 ## Not started
 
