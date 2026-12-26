@@ -212,7 +212,9 @@ paths:
         - { name: unfiled, in: query, schema: { type: boolean }, description: Only photos that are in no folder. }
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
-        - { name: country, in: query, schema: { type: string }, description: ISO 3166-1 alpha-2 code. }
+        - { name: country, in: query, schema: { type: string }, description: "Only photos in this country (ISO 3166-1 alpha-2 code, in upper or lower case). Not with no_place." }
+        - { name: place, in: query, schema: { type: string }, description: "Only photos in this place (a name from GET /places) of the country. Needs country." }
+        - { name: no_place, in: query, schema: { type: boolean }, description: "Only photos that have no place: no position in the file, or a position in no country." }
         - name: media
           in: query
           schema:
@@ -268,6 +270,34 @@ paths:
                 $ref: "#/components/schemas/Photo"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /places:
+    get:
+      tags: [photos]
+      summary: Where the photos are, by country and place (requirement R61)
+      description: |
+        How many photos are in each country and in each place (a city) of it, and from when to when they were taken, in the
+        folders the user may read, in a period if one is asked for. The photos that have no place (no position in the file,
+        or a position in no country) are counted apart. The photos themselves are listed with `GET /photos` and its
+        parameters `country`, `place` and `no_place`. The place is made from the position in the picture on the NAS, from
+        data inside the package: a position is never sent to another service.
+      parameters:
+        - { name: folder_id, in: query, schema: { type: string }, description: Only this folder. Omit for all folders. }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Places"
+        "400":
+          description: from or to is not a time
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          $ref: "#/components/responses/NotFound"
   /photos/{photoId}:
     get:
       tags: [photos]
@@ -653,6 +683,39 @@ components:
           type: array
           items: { type: string }
         synced: { type: boolean, description: Whether the server has the file (drives the sync status). }
+    Places:
+      type: object
+      required: [countries]
+      properties:
+        countries:
+          type: array
+          description: By the name of the country.
+          items:
+            type: object
+            required: [code, name, count, first, last, places]
+            properties:
+              code: { type: string, description: ISO 3166-1 alpha-2 code. }
+              name: { type: string, description: The name of the country, in English. }
+              count: { type: integer }
+              first: { type: string, format: date-time, description: When the oldest photo was taken. }
+              last: { type: string, format: date-time, description: When the newest photo was taken. }
+              places:
+                type: array
+                description: The cities of the country that have photos, the one with most photos first. A photo that is in no city is only in count.
+                items:
+                  type: object
+                  required: [name, count]
+                  properties:
+                    name: { type: string }
+                    count: { type: integer }
+        no_place:
+          type: object
+          description: The photos that have no place. Absent when every photo has one.
+          required: [count, first, last]
+          properties:
+            count: { type: integer }
+            first: { type: string, format: date-time }
+            last: { type: string, format: date-time }
     BatchResult:
       type: object
       required: [results]
