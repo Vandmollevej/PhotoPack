@@ -19,7 +19,7 @@ What exists, what is checked, and what is next. Updated 2026-12-26. Nothing has 
 | Attach a folder through the API (administrators only), choose a folder, and read the folders in the background (when attached, on request and every 15 minutes, with unchanged files skipped) | Done, with tests, including that an administrator sees no photos without a grant from DSM |
 | Upload | Next |
 | DSM login check (`authenticate.cgi` with the session of the app), `/api/v1/me`, and the rights from DSM (File Station asked with the user's own session), failing closed | Done and tested against made-up answers from DSM, including the private folder, a DSM that is down and an administrator without a grant. Not tried on a real DSM 7.4, see `NAS-TEST-PLAN.md` |
-| HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself) | The nginx file is tested with a real nginx in CI. Not tried on a real DSM, see `NAS-TEST-PLAN.md` |
+| HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself, and which only the home network may reach) | The nginx file, with the limit to private addresses, is tested with a real nginx in CI. Not tried on a real DSM, see `NAS-TEST-PLAN.md` |
 | Recycle bin, sharing, Public folder | Not started |
 
 ## Mobile app (`app/`)

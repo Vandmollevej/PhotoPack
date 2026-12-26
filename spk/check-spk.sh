@@ -26,6 +26,14 @@ rel=$(jq -r '."web-config"."nginx-static-config".enable[0].relpath' "$W/conf/res
 case "$rel" in /*|*..*) fail "conf/resource: relpath must stay inside the package: $rel";; esac
 [ -f "$W/target/$rel" ] || fail "conf/resource: relpath $rel is not a file in the package"
 
+# The package is closed to the internet until the owner opens it: the nginx file lets only the five private ranges in
+# and refuses the rest. To open it, take the allow and deny lines out of the nginx file and these checks out of here.
+conf="$W/target/$rel"
+grep -q '^ *deny all;$' "$conf" || fail "$rel: the limit to the home network is missing (deny all)"
+others=$(grep -E '^ *allow ' "$conf" | grep -v -E '^ *allow (10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16|fc00::/7|fe80::/10);$' || true)
+[ -z "$others" ] || fail "$rel: only private addresses may be let in, but it says: $others"
+[ "$(grep -c -E '^ *allow ' "$conf")" = 5 ] || fail "$rel: the five private ranges must be let in, and no more"
+
 # DSM has to restart its web server for the file to count.
 for key in instuninst_restart_services startstop_restart_services; do
   grep -q "^$key=\"nginx.service\"$" "$W/INFO" || fail "INFO: $key must be nginx.service"

@@ -2,6 +2,18 @@
 
 Nothing in this repository has been installed on a real Synology yet. Before the first real install, check every item on a test NAS (DSM 7.4, x86_64) and write the result next to it.
 
+**The package is closed to the internet.** The nginx file lets only private addresses (the home network) in to `/photopack/` and refuses everything else with 403 (`spk/test-nginx.sh` tests this with a real nginx, `spk/check-spk.sh` checks that the lines are in the finished package). The steps below that need the internet (mobile data, a domain name with a forwarded port, QuickConnect) cannot work until the `allow` and `deny` lines are taken out of `spk/package/nginx/photopack-dsm.conf`, and the check of them out of `spk/check-spk.sh`. That is the owner's decision, see `OPEN-DECISIONS.md`.
+
+## First test on the home network (2026-12-26)
+
+The owner said yes to a first test on his own NAS, on the home network only. What was allowed, and what was not:
+
+- Allowed: install the package (Package Center → Manual Install), give the package user `PhotoPack` read access (never write) to the one shared folder that the app shows, attach that folder and scan it (reading only), log in at DSM on the home network with the owner's own account (the owner types the password himself), and use the app on the home network.
+- Not allowed without a new yes: test users or test folders, any change to anybody's rights, anything from outside (mobile data, a domain name, QuickConnect, port forwarding, router settings), other settings of the NAS, and any change to the files of the photo folders.
+- While the package runs it must not be reachable from outside: the nginx file lets only private addresses in.
+
+The results are written under the steps below as "Result (date): ...", without names, addresses or folder names of the owner.
+
 ## Package install
 
 1. Package Center → Manual Install → choose `PhotoPack-<version>.spk`. Expect a warning that the package is not from Synology.
