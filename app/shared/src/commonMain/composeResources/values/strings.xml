@@ -42,6 +42,16 @@
     <string name="problem_ip_blocked">DSM has blocked this connection after too many failed attempts.</string>
     <string name="problem_password_expired">The password has expired. Change it in DSM.</string>
     <string name="problem_password_must_change">DSM requires a new password. Change it in DSM.</string>
+    <string name="problem_session_ended">DSM has ended your login. Log in again.</string>
+    <string name="problem_photopack_missing">DSM answered, but PhotoPack is not there. Install the PhotoPack package on the NAS and start it.</string>
+    <string name="problem_photopack_down">DSM answered, but PhotoPack does not. Check that the PhotoPack package is running on the NAS.</string>
+    <string name="problem_login_check_failed">PhotoPack could not check your login with DSM. Try again in a minute.</string>
+    <string name="problem_server_failed">PhotoPack on the NAS reported an error. Try again later.</string>
+    <string name="problem_server_version">This app and the PhotoPack package on the NAS do not fit together. Update the app or the package.</string>
     <string name="problem_dsm_error">DSM answered with an error.</string>
     <string name="problem_unexpected">Something unexpected happened. Try again.</string>
+    <string name="library_loading">Loading photos…</string>
+    <string name="library_no_folders">PhotoPack has no folders that you may see yet.</string>
+    <string name="library_empty">There are no photos in your folders yet.</string>
+    <string name="library_retry">Try again</string>
 </resources>
