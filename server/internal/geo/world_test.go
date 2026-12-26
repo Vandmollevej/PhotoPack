@@ -61,7 +61,7 @@ func TestTheCityIsTheBigCityAround(t *testing.T) {
 		{"a suburb of Paris", 48.9, 2.45, "Paris"},
 		{"Berlin", 52.5200, 13.4050, "Berlin"},
 		{"Copenhagen", 55.6761, 12.5683, "Copenhagen"},
-		{"Aarhus", 56.1629, 10.2039, "Aarhus"},
+		{"Aarhus, which GeoNames spells in Danish", 56.1629, 10.2039, "Århus"},
 	} {
 		if got := l.Find(tc.lat, tc.lon); got.City != tc.city {
 			t.Errorf("%s: %+v, want the city %s", tc.name, got, tc.city)
