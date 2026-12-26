@@ -65,6 +65,7 @@ type Lookup struct {
 	names     map[string]string
 	cities    []City
 	cityGrid  map[int64][]int32
+	folded    [][2]string // the names of the cities as they are searched for (see search.go)
 }
 
 func floorDiv(a, b int32) int32 {
@@ -112,6 +113,7 @@ func New(d Data) *Lookup {
 		k := cellKey(floorDiv(c.Lon, cityCell), floorDiv(c.Lat, cityCell))
 		l.cityGrid[k] = append(l.cityGrid[k], int32(i))
 	}
+	l.indexNames()
 	return l
 }
 

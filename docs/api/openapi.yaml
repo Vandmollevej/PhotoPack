@@ -316,6 +316,38 @@ paths:
                   properties:
                     code: { type: string, description: ISO 3166-1 alpha-2 code. }
                     name: { type: string, description: The name of the country, in English. }
+  /cities:
+    get:
+      tags: [photos]
+      summary: Find cities by their name, for giving photos a place with a position
+      description: |
+        By the beginning of the name, or a part of it, with or without the marks on the letters (aarhus finds Århus). The
+        biggest cities come first. The data is inside the package: the text never leaves the NAS.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "At least two letters; less finds nothing." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name, country, country_name, latitude, longitude, population]
+                  properties:
+                    name: { type: string }
+                    country: { type: string, description: ISO 3166-1 alpha-2 code. }
+                    country_name: { type: string }
+                    latitude: { type: number }
+                    longitude: { type: number }
+                    population: { type: integer }
+        "400":
+          description: limit or q is not valid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /geotags:
     post:
       tags: [photos]
@@ -344,6 +376,9 @@ paths:
                   description: "set gives the photos a country (and a place in it), clear says that they have no place, whatever their files say, and reset gives them back what their files say."
                 country: { type: string, description: "For set: an ISO 3166-1 alpha-2 code from GET /countries." }
                 place: { type: string, maxLength: 100, description: "For set: the name of a place in the country, for example a city. Optional." }
+                latitude: { type: number, minimum: -90, maximum: 90, description: "For set: where the place is, in degrees north (with longitude). A city found with GET /cities has one. The photos then have that position." }
+                longitude: { type: number, minimum: -180, maximum: 180, description: "For set: where the place is, in degrees east." }
+                write_files: { type: boolean, default: false, description: "For set, with a position: write the position into the files of the photos too (JPEG files only; at most 500 photos at a time). The package needs write access to the folder in DSM, and every file is rewritten with only its EXIF segment changed, then checked. The undo gives the files back what they had." }
       responses:
         "200":
           description: Done for the photos that could be changed
@@ -363,6 +398,16 @@ paths:
                       properties:
                         photo_id: { type: string }
                         error: { type: string, enum: [not found, not allowed] }
+                  written: { type: integer, description: "How many files got the position. Only when write_files was asked for." }
+                  not_written:
+                    type: array
+                    description: The photos whose files did not get the position (their place is changed all the same).
+                    items:
+                      type: object
+                      required: [photo_id, error]
+                      properties:
+                        photo_id: { type: string }
+                        error: { type: string, enum: [not supported, no write access, too big, file changed, switched off, could not write] }
         "400":
           description: The request is not valid (no photos, too many, an unknown action or country, a place that is not a name)
           content:
@@ -388,6 +433,8 @@ paths:
                 properties:
                   restored: { type: integer }
                   skipped: { type: integer }
+                  files_restored: { type: integer, description: "How many files were given back what they had before a position was written into them." }
+                  files_skipped: { type: integer, description: "How many were not (somebody changed the file since, or it cannot be written now): their place is given back all the same." }
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

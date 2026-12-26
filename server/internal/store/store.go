@@ -108,8 +108,14 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, ddl := range []string{schema, geoSchema} {
-		if _, err := db.Exec(ddl); err != nil {
+	steps := []func() error{
+		func() error { _, err := db.Exec(schema); return err },
+		func() error { _, err := db.Exec(geoSchema); return err },
+		func() error { return migrateGeo(db) },
+		func() error { _, err := db.Exec(geoView); return err },
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("create schema: %w", err)
 		}
