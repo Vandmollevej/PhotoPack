@@ -166,6 +166,8 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
             // Not JSON at all. DSM's own page for a path it does not know is HTML, and a package that is stopped answers nothing.
             return ApiResult.Failed(Problem.PhotoPackMissing)
         }
+        // A bare word or number is not what a PhotoPack answers either: a page of HTML without a space in it reads as one.
+        if (parsed !is JsonObject && parsed !is JsonArray) return ApiResult.Failed(Problem.PhotoPackMissing)
         val value = read(parsed)
         return if (value != null) {
             ApiResult.Ok(value)
