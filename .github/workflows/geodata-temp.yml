@@ -23,8 +23,8 @@ jobs:
       - name: Fetch the two data sets
         run: |
           mkdir -p /tmp/ne /tmp/gn
-          curl -fsSL -o /tmp/ne/ne_10m_admin_0_countries.geojson "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
-          curl -fsSL -o /tmp/gn/cities5000.zip "https://download.geonames.org/export/dump/cities5000.zip"
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o /tmp/ne/ne_10m_admin_0_countries.geojson "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o /tmp/gn/cities5000.zip "https://download.geonames.org/export/dump/cities5000.zip"
           sha256sum /tmp/ne/ne_10m_admin_0_countries.geojson /tmp/gn/cities5000.zip
           (cd /tmp/gn && unzip -q cities5000.zip)
           date -u
