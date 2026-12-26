@@ -42,6 +42,12 @@ type Photo struct {
 	Height    int
 	Size      int64
 	ModTime   time.Time
+
+	// HasPosition says that the file tells where it was taken (GPS in its EXIF data), and Latitude and Longitude are
+	// then in degrees (north and east are positive). The scanner fills them in. They are kept apart from the other
+	// columns of the photo: SavePositions stores them, ReplaceFolderPhotos does not.
+	HasPosition         bool
+	Latitude, Longitude float64
 }
 
 // Query selects photos, newest first.
@@ -97,9 +103,11 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("create schema: %w", err)
+	for _, ddl := range []string{schema, geoSchema} {
+		if _, err := db.Exec(ddl); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("create schema: %w", err)
+		}
 	}
 	return &Store{db: db}, nil
 }
