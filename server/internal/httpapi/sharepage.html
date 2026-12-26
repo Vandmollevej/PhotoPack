@@ -6,10 +6,13 @@
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
 <title>{{.Title}}</title>
-<style>{{.CSS}}</style>
+{{if .Token}}<link rel="icon" href="{{.Token}}/favicon.ico">
+<link rel="apple-touch-icon" href="{{.Token}}/apple-touch-icon.png">
+{{end}}<style>{{.CSS}}</style>
 </head>
 <body>
 <main>
+{{if .Token}}<img class="logo" src="{{.Token}}/logo.png" alt="PhotoPack">{{end}}
 <h1>{{.Title}}</h1>
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{if .AskFor}}

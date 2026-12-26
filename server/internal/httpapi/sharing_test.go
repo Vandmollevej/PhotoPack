@@ -195,6 +195,9 @@ func TestThePageOfALink(t *testing.T) {
 	if err != nil || len(files.File) != 2 || strings.Contains(files.File[0].Name, "/") {
 		t.Fatalf("zip: %v", err)
 	}
+	for _, name := range []string{"/logo.png", "/favicon.ico", "/apple-touch-icon.png"} {
+		f.status(f.visit(page+name), 200, name)
+	}
 	// Nothing was written where the photos are.
 	entries, _ := os.ReadDir(f.library)
 	if len(entries) != 2 {
