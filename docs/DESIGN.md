@@ -16,7 +16,7 @@ Checked on 2026-12-25 against the Mailpack logo itself (1254 x 1254 pixels, meas
 ## Placeholders (to be replaced when the owner decides)
 
 - Package icon: a blue square with a cream circle, drawn only with the colours above.
-- Icons in the apps: the platform's standard icon sets (SF Symbols, Material Symbols), clearly marked as placeholders.
+- Icons in the apps: Material Symbols on both platforms (the owner's choice, 2026-12-26), outlined, weight 400, not filled, 24 px. Each is embedded as a vector path in `ui/Symbols.kt`, so nothing is fetched at run time. Which symbol stands for which function is a placeholder choice. Material Symbols are made by Google and licensed under the Apache License 2.0 (<https://github.com/google/material-design-icons>).
 
 ## Mobile app placeholders (sizes and shapes were not specified)
 
@@ -27,6 +27,7 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - Burger button: a round 44 dp button with three brown bars, above the footer buttons.
 - Menu window: opens from the right side, leaves a strip on the left (the width of the footer buttons) so the buttons stay visible. Settings has a fixed blue round placeholder at the bottom right of the window.
 - No icon sets yet: the shapes above are drawn with plain boxes. SF Symbols (iPhone) and Material Symbols (Android) will be used as marked placeholders when icons are needed.
+- Screens opened from the burger menu (Sharing, Shared items, Geotags, People, Face training): empty until each is built. Each covers the whole app and shows only a back button and its title, side by side at the top, inside the safe area (clear of the status bar and the home indicator), on cream. The back button is a round 44 dp button like the burger button: an edge-coloured ring with the brown Material Symbols arrow. The title is plain brown text. No bar colour, line or shadow.
 - App identifier `io.github.vandmollevej.photopack` is a placeholder (see `OPEN-DECISIONS.md`).
 
 ## Photo overview placeholders

@@ -25,19 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.vandmollevej.photopack.domain.MenuActions
+import io.github.vandmollevej.photopack.domain.MenuItem
+import io.github.vandmollevej.photopack.domain.Route
 import io.github.vandmollevej.photopack.domain.Selection
 import io.github.vandmollevej.photopack.domain.ViewMode
-import io.github.vandmollevej.photopack.library.LibraryController
 import io.github.vandmollevej.photopack.library.LibraryPhase
 import io.github.vandmollevej.photopack.library.LibraryState
-import io.github.vandmollevej.photopack.library.ThumbnailLoader
 import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.resources.Res
 import io.github.vandmollevej.photopack.resources.camera
@@ -69,7 +69,6 @@ import org.jetbrains.compose.resources.stringResource
 // UNSPECIFIED: no sizes have been given yet. These are simple placeholders (see docs/DESIGN.md).
 private val ButtonWidth = 96.dp
 private val ButtonHeight = 44.dp
-private val EdgePadding = 16.dp
 private val FooterStrip = ButtonWidth + EdgePadding * 2
 private val FooterHeight = 280.dp
 
@@ -84,14 +83,19 @@ private enum class Tab(val title: StringResource) {
  * The shell of the app: three round buttons stacked at the bottom left, a round camera button at the bottom right,
  * a burger button above the stack that opens a window from the right side (the window stops short of the left side
  * so the buttons stay visible), and a plus above the buttons while photos are marked (requirements R38, R44, R65).
+ * An item of the burger menu either logs out or opens its own screen ([Route]), which covers the whole app and has a way back.
  */
 @Composable
-fun AppShell(library: LibraryController, thumbnails: ThumbnailLoader<ImageBitmap>, onLogout: () -> Unit = {}) {
+fun AppShell(services: AppServices, onLogout: () -> Unit = {}) {
+    val library = services.library
+    val thumbnails = services.thumbnails
     var selected by remember { mutableStateOf(Tab.Photos) }
     var menuOpen by remember { mutableStateOf(false) }
+    var route by remember { mutableStateOf<Route?>(null) }
     var mode by remember { mutableStateOf(ViewMode.Squares) }
     var selection by remember { mutableStateOf(Selection()) }
     val state by library.state.collectAsState()
+    val actions = remember(onLogout) { MenuActions(onOpen = { route = it }, onLogOut = onLogout) }
 
     Box(Modifier.fillMaxSize().background(PhotoPackColors.Cream)) {
         if (selected == Tab.Photos) {
@@ -120,7 +124,10 @@ fun AppShell(library: LibraryController, thumbnails: ThumbnailLoader<ImageBitmap
         }
 
         if (menuOpen) {
-            MenuWindow(Modifier.align(Alignment.CenterEnd), onLogout)
+            MenuWindow(Modifier.align(Alignment.CenterEnd)) { item ->
+                menuOpen = false
+                actions.choose(item)
+            }
         }
 
         Column(
@@ -137,6 +144,21 @@ fun AppShell(library: LibraryController, thumbnails: ThumbnailLoader<ImageBitmap
         }
 
         CameraButton(Modifier.align(Alignment.BottomEnd).padding(EdgePadding), onClick = {})
+
+        // Last, so that it covers everything, the footer included.
+        route?.let { RouteScreen(it, services, onBack = { route = null }) }
+    }
+}
+
+/** The screen of a [Route]. Each is in its own file, and gets [services] and the way back. */
+@Composable
+private fun RouteScreen(route: Route, services: AppServices, onBack: () -> Unit) {
+    when (route) {
+        Route.Sharing -> SharingScreen(services, onBack)
+        Route.SharedItems -> SharedItemsScreen(services, onBack)
+        Route.Geotags -> GeotagsScreen(services, onBack)
+        Route.People -> PeopleScreen(services, onBack)
+        Route.FaceTraining -> FaceTrainingScreen(services, onBack)
     }
 }
 
@@ -252,7 +274,7 @@ private fun CameraButton(modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuWindow(modifier: Modifier, onLogout: () -> Unit) {
+private fun MenuWindow(modifier: Modifier, onChoose: (MenuItem) -> Unit) {
     Box(
         modifier
             .fillMaxSize()
@@ -264,21 +286,14 @@ private fun MenuWindow(modifier: Modifier, onLogout: () -> Unit) {
             Modifier.fillMaxHeight().fillMaxWidth().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            listOf(
-                Res.string.menu_sharing,
-                Res.string.menu_shared_items,
-                Res.string.menu_geotags,
-                Res.string.menu_people,
-                Res.string.menu_face_training,
-            ).forEach { item ->
-                Text(stringResource(item), color = PhotoPackColors.Brown)
+            // Placeholder until Settings exists (docs/DESIGN.md): plain lines, and Log out is the last of them.
+            MenuItem.entries.forEach { item ->
+                Text(
+                    stringResource(item.title()),
+                    color = PhotoPackColors.Brown,
+                    modifier = Modifier.clickable(role = Role.Button) { onChoose(item) },
+                )
             }
-            // Placeholder until Settings exists (docs/DESIGN.md): a plain line at the end of the list.
-            Text(
-                stringResource(Res.string.menu_log_out),
-                color = PhotoPackColors.Brown,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onLogout),
-            )
         }
         // Settings has a fixed icon at the bottom right of the window (R65).
         val settings = stringResource(Res.string.menu_settings)
@@ -292,4 +307,14 @@ private fun MenuWindow(modifier: Modifier, onLogout: () -> Unit) {
                 .semantics { contentDescription = settings },
         )
     }
+}
+
+/** The words of a menu item. */
+private fun MenuItem.title(): StringResource = when (this) {
+    MenuItem.Sharing -> Res.string.menu_sharing
+    MenuItem.SharedItems -> Res.string.menu_shared_items
+    MenuItem.Geotags -> Res.string.menu_geotags
+    MenuItem.People -> Res.string.menu_people
+    MenuItem.FaceTraining -> Res.string.menu_face_training
+    MenuItem.LogOut -> Res.string.menu_log_out
 }

@@ -16,6 +16,7 @@ import io.github.vandmollevej.photopack.net.PhotoPackApi
 import io.github.vandmollevej.photopack.net.SecureStore
 import io.github.vandmollevej.photopack.net.createHttpClient
 import io.github.vandmollevej.photopack.theme.PhotoPackTheme
+import io.github.vandmollevej.photopack.ui.AppServices
 import io.github.vandmollevej.photopack.ui.AppShell
 import io.github.vandmollevej.photopack.ui.LoginScreen
 import io.github.vandmollevej.photopack.ui.decodeImage
@@ -47,7 +48,8 @@ fun App(secureStore: SecureStore) {
                 library.start()
                 onDispose { library.stop() }
             }
-            AppShell(library = library, thumbnails = thumbnails, onLogout = controller::logout)
+            val services = remember(api, library, thumbnails) { AppServices(api, library, thumbnails) }
+            AppShell(services = services, onLogout = controller::logout)
         } else {
             LoginScreen(state, onChange = controller::update, onSubmit = controller::submit)
         }
