@@ -20,6 +20,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,6 +174,8 @@ private fun LoginField(
  * "Remember me on this device": the platform's checkbox with the label next to it, and the whole line is one switch (so
  * a screen reader reads it as a checkbox with its label). Ticked it is blue with a cream tick; not ticked it has the
  * edge-coloured frame of an unselected button. The disabled colours are the same, as those of the fields are.
+ * A checkbox that does not handle taps itself has no room around it, so it is given the platform's own size for a
+ * touch target, which is also the space between it and the label (the same as a checkbox that handles its own taps).
  */
 @Composable
 private fun RememberBox(checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
@@ -185,6 +188,7 @@ private fun RememberBox(checked: Boolean, enabled: Boolean, onCheckedChange: (Bo
         Checkbox(
             checked = checked,
             onCheckedChange = null,
+            modifier = Modifier.minimumInteractiveComponentSize(),
             enabled = enabled,
             colors = CheckboxDefaults.colors(
                 checkedColor = PhotoPackColors.RoyalBlue,
