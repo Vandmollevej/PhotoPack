@@ -20,6 +20,7 @@ import (
 	"github.com/Vandmollevej/PhotoPack/server/internal/geo"
 	"github.com/Vandmollevej/PhotoPack/server/internal/httpapi"
 	"github.com/Vandmollevej/PhotoPack/server/internal/scan"
+	"github.com/Vandmollevej/PhotoPack/server/internal/shares"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 	"github.com/Vandmollevej/PhotoPack/server/internal/version"
 )
@@ -61,10 +62,15 @@ func main() {
 
 	// Who is calling, and what that person may do, is asked of DSM on this NAS (see docs/OPEN-DECISIONS.md). Without DSM's
 	// program for it on this machine nobody can log in, and the API answers 503 instead of ever running open.
-	deps := httpapi.Deps{Store: st, Scanner: scanner}
+	share, err := shares.New(st.DB(), shares.Options{GroupsOf: dsm.OSGroups})
+	if err != nil {
+		log.Fatalf("sharing: %v", err)
+	}
+	go purgeShares(ctx, share)
+	deps := httpapi.Deps{Store: st, Scanner: scanner, Shares: share, Directory: dsm.Directory{}}
 	if _, err := os.Stat(cfg.AuthCGI); err == nil {
 		deps.Auth = dsm.NewAuthenticator(dsm.CGIRunner{Path: cfg.AuthCGI}, dsm.OSGroups, dsm.Options{AdminGroup: cfg.AdminGroup})
-		deps.Access = dsm.NewFileStation(cfg.DSMURL, st, dsm.FileStationOptions{})
+		deps.Access = shares.WithShareRight(dsm.NewFileStation(cfg.DSMURL, st, dsm.FileStationOptions{}), share)
 		log.Printf("DSM login: on (%s, rights from %s)", cfg.AuthCGI, cfg.DSMURL)
 	} else {
 		log.Printf("DSM login: off, because %s is not on this machine, so the API stays closed", cfg.AuthCGI)
@@ -98,4 +104,20 @@ func main() {
 	}
 	scanner.Wait() // the scans have been told to stop; the index is closed after they have
 	warmed.Wait()  // and so has the making of thumbnails ahead of time
+}
+
+// purgeShares forgets shares that ended more than 90 days ago.
+func purgeShares(ctx context.Context, s *shares.Service) {
+	tick := time.NewTicker(6 * time.Hour)
+	defer tick.Stop()
+	for {
+		if err := s.Purge(ctx, time.Now().AddDate(0, 0, -90)); err != nil && ctx.Err() == nil {
+			log.Printf("sharing: could not remove old shares: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

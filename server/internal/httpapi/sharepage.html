@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+{{if .Message}}<p>{{.Message}}</p>{{end}}
+{{if .AskFor}}
+<p>This link is protected by a password.</p>
+<form method="post" action="{{.Token}}/unlock">
+<input type="password" name="password" aria-label="Password" placeholder="Password" required autofocus>
+<button class="button" type="submit">Open</button>
+</form>
+{{else if .Token}}
+<p>{{.Count}} {{if eq .Count 1}}photo{{else}}photos{{end}}</p>
+{{if .OneTime}}<p>This link works for one download only.</p>{{end}}
+{{if .Count}}<p><a class="button" href="{{.Token}}/download">Download all</a></p>{{end}}
+<div class="grid">
+{{range .Items}}<div>
+{{if .Picture}}<a class="frame" href="{{$.Token}}/items/{{.ID}}/thumb?size=large"><img src="{{$.Token}}/items/{{.ID}}/thumb?size=medium&amp;fit=square" alt="{{.Name}}" loading="lazy"></a>
+{{else}}<div class="frame">{{.Name}}</div>{{end}}
+{{if not $.OneTime}}<a href="{{$.Token}}/items/{{.ID}}/file">Download</a>{{if .IsLive}} <a href="{{$.Token}}/items/{{.ID}}/file?part=video">Video</a>{{end}}{{end}}
+</div>
+{{end}}</div>
+{{if .NextCursor}}<p><a class="button" href="{{.Token}}?after={{.NextCursor}}">More</a></p>{{end}}
+{{end}}
+</main>
+</body>
+</html>

@@ -513,46 +513,131 @@ paths:
     get:
       tags: [shares]
       summary: Live and dead shares ("Shared items")
+      description: Listing your own shares also stops those that DSM no longer lets you share.
       parameters:
-        - name: state
-          in: query
-          schema: { type: string, enum: [live, dead, all], default: all }
+        - { name: scope, in: query, schema: { type: string, enum: [mine, with_me], default: mine } }
+        - { name: state, in: query, schema: { type: string, enum: [live, dead, all], default: all } }
       responses:
         "200":
           description: OK
           content:
             application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Share"
+              schema: { type: array, items: { $ref: "#/components/schemas/Share" } }
     post:
       tags: [shares]
       summary: Share photos or a folder
-      description: Only users with the Share right may share.
+      description: Needs read in DSM and the Share right. The address of a link is in this answer only, since only a hash of its secret is stored.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/ShareRequest"
+            schema: { $ref: "#/components/schemas/ShareRequest" }
       responses:
         "201":
           description: Created
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Share"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+              schema: { $ref: "#/components/schemas/Share" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /shares/{shareId}:
+    patch:
+      tags: [shares]
+      summary: Change a live share (owner only)
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expires_in_hours: { type: integer, minimum: 1, maximum: 8760 }
+                password: { type: string, description: An empty string removes it. }
+                one_time_download: { type: boolean }
+                recipients: { type: array, items: { type: string } }
+                user_ids: { type: array, items: { type: string } }
+                group: { type: string }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Share" }
+        "409": { description: The share has ended }
     delete:
       tags: [shares]
-      summary: Revoke a share
+      summary: Stop a live share at once, or remove a dead one from the list (owner only)
       parameters:
         - { name: shareId, in: path, required: true, schema: { type: string } }
       responses:
-        "204": { description: Revoked }
+        "204": { description: Done }
+  /shares/{shareId}/photos:
+    get:
+      tags: [shares]
+      summary: The photos of a live share, for its owner and the users it is shared with
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: "A page: items and next_cursor, as /photos" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shares/{shareId}/photos/{photoId}/thumbnail:
+    get:
+      tags: [shares]
+      summary: Thumbnail of a shared photo
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+        - { name: photoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Image }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shares/{shareId}/photos/{photoId}/original:
+    get:
+      tags: [shares]
+      summary: Original of a shared photo
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+        - { name: photoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The file }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/sharing:
+    get:
+      tags: [shares]
+      summary: The public address of links, and who is named to share in each folder (administrators only)
+      responses:
+        "200": { description: "public_url, default_url and folders [{folder_id, folder_name, users, groups}]" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [shares]
+      summary: Set the https address that new links begin with; empty means the address the app uses (administrators only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { public_url: { type: string } } }
+      responses:
+        "204": { description: Saved }
+  /admin/sharing/folders/{folderId}:
+    put:
+      tags: [shares]
+      summary: Name who may share in a folder; nobody named means everyone who may add photos (administrators only)
+      parameters:
+        - { name: folderId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                users: { type: array, items: { type: string } }
+                groups: { type: array, items: { type: string } }
+      responses:
+        "204": { description: Saved }
   /public-folder:
     get:
       tags: [public-folder]
@@ -828,50 +913,41 @@ components:
     ShareRequest:
       type: object
       required: [kind]
+      description: Give either folder_id or photo_ids.
       properties:
-        photo_ids:
-          type: array
-          items: { type: string }
+        kind: { type: string, enum: [link, users, group] }
         folder_id: { type: string }
-        kind:
-          type: string
-          enum: [link, users, group]
-        expires_in_days:
-          type: integer
-          nullable: true
-          description: null means no expiry.
-        password: { type: string, format: password, description: Protects the link so others cannot get in. }
-        one_time_download: { type: boolean }
-        recipients:
-          type: array
-          description: Names, mail addresses or phone numbers of the invited people.
-          items: { type: string }
-        user_ids:
-          type: array
-          items: { type: string }
-        group: { type: string }
+        photo_ids: { type: array, maxItems: 1000, items: { type: string } }
+        title: { type: string, maxLength: 100 }
+        expires_in_hours: { type: integer, minimum: 1, maximum: 8760, default: 168 }
+        password: { type: string, format: password, minLength: 6, maxLength: 128, description: Links only. }
+        one_time_download: { type: boolean, description: Links only. }
+        recipients: { type: array, maxItems: 20, items: { type: string }, description: "Links only: names, mail addresses or phone numbers noted by the owner." }
+        user_ids: { type: array, maxItems: 50, items: { type: string }, description: "Kind users: members of one of your groups." }
+        group: { type: string, description: "Kind group: one of your own groups." }
     Share:
       type: object
-      required: [id, kind, created_at, state]
+      required: [id, kind, title, item_count, created_at, expires_at, state]
       properties:
         id: { type: string }
-        kind:
-          type: string
-          enum: [link, users, group]
-        url:
-          type: string
-          nullable: true
-          description: The page URL for a link share. Long random token, HTTPS only, not indexable.
+        kind: { type: string, enum: [link, users, group] }
+        title: { type: string }
+        folder_id: { type: string }
+        item_count: { type: integer }
+        url: { type: string, description: Only in the answer that made the link. }
         created_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time, nullable: true }
-        state:
-          type: string
-          enum: [live, dead]
+        expires_at: { type: string, format: date-time }
+        state: { type: string, enum: [live, dead] }
+        dead_reason: { type: string, enum: [expired, stopped, used, lost_access] }
         one_time_download: { type: boolean }
         password_protected: { type: boolean }
-        recipients:
-          type: array
-          items: { type: string }
+        recipients: { type: array, items: { type: string } }
+        user_ids: { type: array, items: { type: string } }
+        groups: { type: array, items: { type: string } }
+        owner: { type: object, properties: { id: { type: string }, name: { type: string } } }
+        mine: { type: boolean }
+        downloads: { type: integer }
+        opened_at: { type: string, format: date-time }
     PublicFolder:
       type: object
       required: [enabled, invite_only]

@@ -8,9 +8,9 @@ import (
 
 type clock struct{ t time.Time }
 
-func (c *clock) now() time.Time          { return c.t }
-func (c *clock) add(d time.Duration)     { c.t = c.t.Add(d) }
-func newClock() *clock                   { return &clock{t: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)} }
+func (c *clock) now() time.Time           { return c.t }
+func (c *clock) add(d time.Duration)      { c.t = c.t.Add(d) }
+func newClock() *clock                    { return &clock{t: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)} }
 func allowed(l *Limiter, key string) bool { ok, _ := l.Allow(key); return ok }
 
 func TestBurstThenOnePerInterval(t *testing.T) {

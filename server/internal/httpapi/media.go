@@ -108,6 +108,20 @@ func fileError(w http.ResponseWriter, err error) {
 
 // thumbnail sends a JPEG thumbnail, turned upright. size is small, medium or large; fit is original or square.
 func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request, u access.User) {
+	size, fit, msg := thumbQuery(r)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	p, folder, ok := s.readable(w, r, u)
+	if !ok {
+		return
+	}
+	s.serveThumb(w, r, p, folder, size, fit, "private, max-age=86400")
+}
+
+// thumbQuery reads size and fit; msg says what is wrong with them.
+func thumbQuery(r *http.Request) (size int, fit thumb.Fit, msg string) {
 	q := r.URL.Query()
 	sizeName := q.Get("size")
 	if sizeName == "" {
@@ -115,23 +129,21 @@ func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request, u access.User
 	}
 	size, ok := thumbSizes[sizeName]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "size must be small, medium or large")
-		return
+		return 0, 0, "size must be small, medium or large"
 	}
-	fit := thumb.FitOriginal
+	fit = thumb.FitOriginal
 	switch q.Get("fit") {
 	case "", "original":
 	case "square":
 		fit = thumb.FitSquare
 	default:
-		writeError(w, http.StatusBadRequest, "fit must be original or square")
-		return
+		return 0, 0, "fit must be original or square"
 	}
+	return size, fit, ""
+}
 
-	p, folder, ok := s.readable(w, r, u)
-	if !ok {
-		return
-	}
+// serveThumb sends the thumbnail of a photo that the caller has decided may be seen.
+func (s *Server) serveThumb(w http.ResponseWriter, r *http.Request, p store.Photo, folder store.Folder, size int, fit thumb.Fit, cache string) {
 	if p.Media == "video" || !thumbnailable[extOf(p.RelPath)] {
 		writeError(w, http.StatusUnsupportedMediaType, "there is no thumbnail for this file type yet")
 		return
@@ -141,7 +153,7 @@ func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request, u access.User
 	if cachePath := s.thumbCachePath(p, v); cachePath != "" {
 		if f, err := os.Open(cachePath); err == nil {
 			defer f.Close()
-			sendThumbnail(w, r, p, f)
+			sendThumbnail(w, r, p, f, cache)
 			return
 		}
 	}
@@ -169,7 +181,7 @@ func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request, u access.User
 		writeError(w, http.StatusInternalServerError, "could not make the thumbnail")
 		return
 	}
-	sendThumbnail(w, r, p, bytes.NewReader(data[0]))
+	sendThumbnail(w, r, p, bytes.NewReader(data[0]), cache)
 }
 
 // thumbVariant is one thumbnail of a photo: how big, and what shape.
@@ -221,9 +233,9 @@ func (s *Server) render(folder store.Folder, p store.Photo, variants []thumbVari
 	return data, nil
 }
 
-func sendThumbnail(w http.ResponseWriter, r *http.Request, p store.Photo, content io.ReadSeeker) {
+func sendThumbnail(w http.ResponseWriter, r *http.Request, p store.Photo, content io.ReadSeeker, cache string) {
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Cache-Control", cache)
 	http.ServeContent(w, r, "thumbnail.jpg", p.ModTime, content)
 }
 

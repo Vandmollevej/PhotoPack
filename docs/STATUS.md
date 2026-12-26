@@ -24,7 +24,8 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 | HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself, and which only the home network may reach) | Works on the real NAS, on DSM's HTTPS and HTTP ports, with DSM's own certificate. The limit to private addresses is tested with a real nginx in CI, and a request from the home network gets in on the NAS. That a request from another address is refused was not tried on the NAS (it would take a connection from outside) |
 | A reading saves what it finds as it goes, and says how far it has come (`reading: true` on a folder until its first reading is done) | Done, with tests, so photos can be listed while a big folder is read for the first time. Not tried on the NAS: the owner's index is already whole |
 | Next for the server | Thumbnails take about a second each the first time (12 MP JPEG), so they should be made ahead of time. The first reading itself could read several files at a time |
-| Recycle bin, sharing, Public folder | Not started |
+| Sharing: links with lifetime, password, one-time download and a page with downloads; shares with users of the same group; the Share right | Built and tested against fakes. Not tried on a real NAS. Links work on the home network only |
+| Recycle bin, Public folder | Not started |
 
 ## Mobile app (`app/`)
 
