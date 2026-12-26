@@ -17,6 +17,7 @@
     <string name="view_adapted">Adapted</string>
     <string name="view_detail">Detail</string>
     <string name="plus">Add</string>
+    <string name="back">Back</string>
 
     <string name="login_server">QuickConnect ID or address</string>
     <string name="login_account">User name</string>

@@ -1,0 +1,18 @@
+package io.github.vandmollevej.photopack.ui
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class SymbolsTest {
+    // A symbol is built from its path when it is first used, and a path that cannot be read would stop the app at that
+    // moment. So every symbol in the app is listed here and built.
+    private val all = listOf(Symbols.ArrowBack)
+
+    @Test
+    fun everySymbolIsBuiltFromItsPathAt24Dp() {
+        all.forEach { symbol ->
+            assertEquals(24f, symbol.defaultWidth.value, symbol.name)
+            assertEquals(24f, symbol.defaultHeight.value, symbol.name)
+        }
+    }
+}
