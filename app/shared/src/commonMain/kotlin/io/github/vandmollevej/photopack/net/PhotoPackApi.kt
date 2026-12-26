@@ -7,6 +7,11 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CancellationException
@@ -174,6 +179,31 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
         } else {
             ApiResult.Failed(if (probe) Problem.PhotoPackMissing else Problem.ServerVersion)
         }
+    }
+
+    /** A request of any method with the session, for the other parts of the API (sharing). The body is JSON. */
+    internal suspend fun send(
+        method: HttpMethod,
+        path: String,
+        query: List<Pair<String, String>> = emptyList(),
+        body: String? = null,
+    ): Pair<Int, ByteArray>? = try {
+        val response = http.request(base + path) {
+            this.method = method
+            header(HttpHeaders.Cookie, "id=${session.sid}")
+            session.synoToken?.let { header("X-SYNO-TOKEN", it) }
+            query.forEach { (name, value) -> parameter(name, value) }
+            if (body != null) {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }
+        response.status.value to response.body<ByteArray>()
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: Exception) {
+        null
     }
 
     companion object {
