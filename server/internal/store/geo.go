@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 )
 
@@ -31,6 +32,8 @@ CREATE TABLE IF NOT EXISTS geotag_override(
   kind TEXT NOT NULL CHECK(kind IN ('set', 'none')),
   country TEXT,
   place TEXT,
+  lat REAL,
+  lon REAL,
   batch_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   set_at INTEGER NOT NULL
@@ -52,9 +55,24 @@ CREATE TABLE IF NOT EXISTS geotag_batch_item(
   before_country TEXT,
   before_place TEXT,
   before_batch_id TEXT,
+  before_lat REAL,
+  before_lon REAL,
   PRIMARY KEY(batch_id, photo_id)
 );
+-- What the file of a photo had before a position was written into it, so that the file can be given back what it had.
+CREATE TABLE IF NOT EXISTS geotag_file_backup(
+  batch_id TEXT NOT NULL REFERENCES geotag_batch(id) ON DELETE CASCADE,
+  photo_id TEXT NOT NULL,
+  had_exif INTEGER NOT NULL,
+  segment BLOB,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  PRIMARY KEY(batch_id, photo_id)
+);
+`
 
+// geoView is made after the tables, and made again each time the index is opened.
+const geoView = `
 -- photo_place is where each photo is, as PhotoPack says it: what a person gave it, or else what its file says. Everything
 -- that lists photos by place reads it, and nothing else, so that what decides the place is in one spot. A photo that was
 -- given a place has no position here (the position of the file may be somewhere else). The view is made again each time the
@@ -64,7 +82,8 @@ CREATE VIEW photo_place AS
 SELECT o.photo_id AS photo_id,
        CASE o.kind WHEN 'set' THEN o.country END AS country,
        CASE o.kind WHEN 'set' THEN o.place END AS place,
-       NULL AS lat, NULL AS lon
+       CASE o.kind WHEN 'set' THEN o.lat END AS lat,
+       CASE o.kind WHEN 'set' THEN o.lon END AS lon
 FROM geotag_override o
 UNION ALL
 SELECT g.photo_id, g.country, g.place, g.lat, g.lon
@@ -157,4 +176,26 @@ const sqlBatch = 500
 
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// migrateGeo adds the columns that tables from an earlier version of the index lack. The tables are made again with
+// them in a new index, so this only does something for an index that an earlier version made.
+func migrateGeo(db *sql.DB) error {
+	for _, c := range []struct{ table, column, typ string }{
+		{"geotag_override", "lat", "REAL"},
+		{"geotag_override", "lon", "REAL"},
+		{"geotag_batch_item", "before_lat", "REAL"},
+		{"geotag_batch_item", "before_lon", "REAL"},
+	} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.typ); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

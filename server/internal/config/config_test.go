@@ -104,3 +104,25 @@ func TestThumbnailsMadeAheadCanBeSwitchedOffOrChanged(t *testing.T) {
 		t.Fatalf("a number is used as it is: %+v %v", cfg, err)
 	}
 }
+
+func TestWritingPlacesIntoFilesCanBeSwitchedOff(t *testing.T) {
+	cfg, err := FromEnv(env(nil))
+	if err != nil || !cfg.WriteFiles {
+		t.Fatalf("it is on to begin with: %+v %v", cfg, err)
+	}
+	for _, v := range []string{"off", "OFF", "false", "0", "no", " off "} {
+		cfg, err = FromEnv(env(map[string]string{"PHOTOPACK_WRITE_FILES": v}))
+		if err != nil || cfg.WriteFiles {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	for _, v := range []string{"on", "true", "1", "yes"} {
+		cfg, err = FromEnv(env(map[string]string{"PHOTOPACK_WRITE_FILES": v}))
+		if err != nil || !cfg.WriteFiles {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	if _, err := FromEnv(env(map[string]string{"PHOTOPACK_WRITE_FILES": "maybe"})); err == nil {
+		t.Error("maybe was accepted")
+	}
+}

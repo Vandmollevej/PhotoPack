@@ -32,6 +32,9 @@ type Config struct {
 	AuthCGI string
 	// AdminGroup is the DSM group whose members are administrators.
 	AdminGroup string
+	// WriteFiles says that a place that a person gives photos may also be written into their files (JPEG files only), when the
+	// person asks for it. DSM decides whether PhotoPack may write in a folder at all, so this only switches the feature off.
+	WriteFiles bool
 	// ModelDir is where the two face models are (see server/models/README.md). Empty means the "share/models" folder of
 	// the package, next to the program.
 	ModelDir string
@@ -50,6 +53,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		DSMURL:       "http://127.0.0.1:5000",
 		AuthCGI:      "/usr/syno/synoman/webman/modules/authenticate.cgi",
 		AdminGroup:   "administrators",
+		WriteFiles:   true,
 		FaceWorkers:  2,
 	}
 	if p := getenv("PHOTOPACK_PORT"); p != "" {
@@ -135,6 +139,16 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("PHOTOPACK_FACE_WORKERS must be a number from 1 to 8, got %q", w)
 		}
 		cfg.FaceWorkers = n
+	}
+	if w := strings.ToLower(strings.TrimSpace(getenv("PHOTOPACK_WRITE_FILES"))); w != "" {
+		switch w {
+		case "on", "true", "1", "yes":
+			cfg.WriteFiles = true
+		case "off", "false", "0", "no":
+			cfg.WriteFiles = false
+		default:
+			return Config{}, fmt.Errorf("PHOTOPACK_WRITE_FILES must be on or off, got %q", w)
+		}
 	}
 	return cfg, nil
 }
