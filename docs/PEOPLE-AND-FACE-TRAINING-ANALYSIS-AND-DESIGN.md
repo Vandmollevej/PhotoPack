@@ -22,9 +22,17 @@ Written 2026-12-26 for requirement R47 (with R13, R24 and R31). Status: the serv
 
 ## Cost
 
-Measured on the developer's desktop (an Intel Core i5-4590 from 2014, busy with other work at the same time, plain Go without SIMD, Windows): reading one portrait of 800 x 1000 pixels, finding the face and describing it, took 0.7 to 3 seconds, mostly about 1.3. A separate benchmark of the matrix kernel on the same busy machine reached only 0.13 to 0.18 billion multiply-adds a second, so a quiet machine should do better. **The NAS was not measured**: its processor (an AMD Ryzen V1500B, as Synology's product page says, not checked on the machine) is probably slower per core. A photo of 12 megapixels also takes time to decode (the thumbnails take about a second each on the NAS), and two workers read two photos at the same time.
+Measured on the developer's desktop (an Intel Core i5-4590 from 2014, busy with other work at the same time, one thread, Windows):
 
-A rough guess for the 54,431 items of the first test library is one day for the first pass. It is a background job with low priority (every worker is one operating system thread at nice 19), that can be paused and resumed, and afterwards only new or changed photos are read. If it proves too slow, the next step is a kernel in assembly with AVX2 (that Ryzen is a Zen 1 and has it), which should make the models several times faster; the runner keeps all its work in one function (`gemmAcc`) for that. Memory: about 40 MB for the models, a few megabytes for each picture in flight, and the decoded photo.
+| | Plain Go | With the assembly kernel (AVX2 and FMA) |
+|---|---|---|
+| The matrix kernel, in billions of multiply-adds a second | 0.13 to 0.18 | 4.7 on the real convolutions, 15 on the kernel alone |
+| SFace, one face of 112 x 112 | 3.2 s | 0.29 s |
+| YuNet, one picture of 640 x 480 | 3.3 s | 0.39 s |
+
+The first version was plain Go. The assembly (`internal/onnx/gemm_amd64.s`: a tile of 4 rows and 16 columns kept in eight registers, and an `axpy` for the depthwise convolutions) is used when the processor says that it has AVX2 and FMA, which is checked when the program starts; on any other processor the plain Go runs. CI checks both against the plain definition and against each other. **The NAS was not measured**: its processor (an AMD Ryzen V1500B, as Synology's product page says, not checked on the machine; a Zen 1 has AVX2) is probably slower per core, and a photo of 12 megapixels also takes time to decode (the thumbnails take about a second each on the NAS). Two workers read two photos at the same time.
+
+A rough guess for the 54,431 items of the first test library, with a second or two for a photo on the NAS, is some hours to a day for the first pass. It is a background job with low priority (every worker is one operating system thread at nice 19), that can be paused and resumed, and afterwards only new or changed photos are read. Memory: about 40 MB for the models, a few megabytes for each picture in flight, and the decoded photo.
 
 ## Design (chosen, not built)
 

@@ -164,7 +164,11 @@ func TestConvMatchesTheDefinition(t *testing.T) {
 
 func TestGemmMatchesTheDefinition(t *testing.T) {
 	rng := rand.New(rand.NewPCG(3, 4))
-	for _, sz := range [][3]int{{1, 1, 1}, {4, 4, 4}, {5, 7, 3}, {9, 13, 1030}, {3, 2, 600}, {17, 16, 513}} {
+	for _, sz := range [][3]int{
+		{1, 1, 1}, {4, 4, 4}, {5, 7, 3}, {9, 13, 1030}, {3, 2, 600}, {17, 16, 513},
+		// The sizes of the tiles of the assembly kernel (4 rows, 16 columns), and the sizes around them.
+		{4, 1, 16}, {4, 3, 16}, {8, 32, 64}, {12, 100, 48}, {5, 9, 17}, {7, 5, 31}, {64, 27, 100}, {16, 128, 49},
+	} {
 		m, k, n := sz[0], sz[1], sz[2]
 		a := randomTensor(rng, m, k)
 		b := randomTensor(rng, k, n)
@@ -181,6 +185,20 @@ func TestGemmMatchesTheDefinition(t *testing.T) {
 		}
 		gemmAcc(m, n, k, a.Data, b.Data, c.Data)
 		assertClose(t, "gemm", c.Data, want, 1e-5)
+	}
+}
+
+func TestAxpyMatchesTheDefinition(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 8))
+	for n := 0; n <= 41; n++ {
+		x := randomTensor(rng, max(n, 1)).Data[:n]
+		y := randomTensor(rng, max(n, 1)).Data[:n]
+		want := make([]float32, n)
+		for i := range want {
+			want[i] = y[i] + 0.75*x[i]
+		}
+		axpy(0.75, x, y)
+		assertClose(t, "axpy", y, want, 1e-6)
 	}
 }
 
