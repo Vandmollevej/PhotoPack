@@ -165,12 +165,7 @@ func depthwise(x []float32, c, h, w int, wt []float32, kh, kw, sh, sw, pt, pl, o
 					yrow := yc[oy*ow : (oy+1)*ow]
 					if sw == 1 {
 						ix0 := lo - pl + kx
-						src := xrow[ix0 : ix0+hi-lo+1]
-						dst := yrow[lo : hi+1]
-						src = src[:len(dst)]
-						for i := range dst {
-							dst[i] += wv * src[i]
-						}
+						axpy(wv, xrow[ix0:ix0+hi-lo+1], yrow[lo:hi+1])
 						continue
 					}
 					for ox := lo; ox <= hi; ox++ {
