@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/access"
+	"github.com/Vandmollevej/PhotoPack/server/internal/modelfetch"
 	"github.com/Vandmollevej/PhotoPack/server/internal/people"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
@@ -17,6 +18,31 @@ type FaceJob interface {
 	State(ctx context.Context) people.State
 	Progress() map[string]people.Progress
 	Kick()
+}
+
+// ModelFetcher gets the face models onto the NAS the first time face recognition is switched on (the package does not carry
+// them). *modelfetch.Manager is one.
+type ModelFetcher interface {
+	Status() modelfetch.Status
+	// Start fetches what is missing, in the background. It does nothing when the models are ready or are being fetched.
+	Start()
+}
+
+// modelsJSON is how far the face models are. The app shows it while they are fetched.
+type modelsJSON struct {
+	State string `json:"state"` // ready, missing, downloading or failed
+	Done  int64  `json:"done"`  // bytes that are here
+	Total int64  `json:"total"` // bytes of both files
+	Error string `json:"error,omitempty"`
+}
+
+// models says where the face models are. Without a fetcher they are taken to be ready.
+func (s *Server) models() modelsJSON {
+	if s.deps.Models == nil {
+		return modelsJSON{State: string(modelfetch.Ready)}
+	}
+	st := s.deps.Models.Status()
+	return modelsJSON{State: string(st.State), Done: st.Done, Total: st.Total, Error: st.Error}
 }
 
 func (s *Server) peopleRoutes(mux *http.ServeMux) {
@@ -379,12 +405,14 @@ func (s *Server) faceIgnore(w http.ResponseWriter, r *http.Request, u access.Use
 
 type peopleStatusJSON struct {
 	Enabled     bool   `json:"enabled"`
-	State       string `json:"state"` // off, paused, working or idle
+	State       string `json:"state"` // off, paused, preparing (the models are not here yet), working or idle
 	PhotosTotal int    `json:"photos_total"`
 	PhotosDone  int    `json:"photos_done"`
 	Faces       int    `json:"faces"`
 	PhotosWith  int    `json:"photos_with_faces"`
 	CanSetUp    bool   `json:"can_set_up"` // the user is an administrator
+	// Models is how far the face models are: they are fetched the first time face recognition is switched on.
+	Models modelsJSON `json:"models"`
 }
 
 // peopleStatus tells whether face recognition is on and how far it has come, as far as the folders of the user go.
@@ -395,7 +423,7 @@ func (s *Server) peopleStatus(w http.ResponseWriter, r *http.Request, u access.U
 		writeError(w, http.StatusInternalServerError, "could not read the settings")
 		return
 	}
-	st := peopleStatusJSON{Enabled: enabled, State: string(people.StateOff), CanSetUp: u.Admin}
+	st := peopleStatusJSON{Enabled: enabled, State: string(people.StateOff), CanSetUp: u.Admin, Models: s.models()}
 	if s.deps.Faces != nil {
 		st.State = string(s.deps.Faces.State(ctx))
 		modes, err := s.deps.People.FolderModes(ctx)
@@ -433,11 +461,12 @@ type adminPeopleJSON struct {
 	Enabled bool              `json:"enabled"`
 	Paused  bool              `json:"paused"`
 	State   string            `json:"state"`
+	Models  modelsJSON        `json:"models"`
 	Folders []adminFolderJSON `json:"folders"`
 }
 
 func (s *Server) adminPeopleState(ctx context.Context) (adminPeopleJSON, error) {
-	out := adminPeopleJSON{State: string(people.StateOff), Folders: []adminFolderJSON{}}
+	out := adminPeopleJSON{State: string(people.StateOff), Models: s.models(), Folders: []adminFolderJSON{}}
 	var err error
 	if out.Enabled, err = s.deps.People.Enabled(ctx); err != nil {
 		return out, err
@@ -574,6 +603,11 @@ func (s *Server) adminPeoplePut(w http.ResponseWriter, r *http.Request, u access
 			writeError(w, http.StatusInternalServerError, "could not save the setting")
 			return
 		}
+	}
+	// The models are not in the package: they are fetched the first time face recognition is on (and again after a failure,
+	// when an administrator asks once more). Start does nothing when they are here or on their way.
+	if on, err := s.deps.People.Enabled(ctx); err == nil && on && s.deps.Models != nil {
+		s.deps.Models.Start()
 	}
 	if s.deps.Faces != nil {
 		s.deps.Faces.Kick()

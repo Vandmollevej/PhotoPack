@@ -1,5 +1,6 @@
 package io.github.vandmollevej.photopack.people
 
+import io.github.vandmollevej.photopack.net.FaceModels
 import io.github.vandmollevej.photopack.net.FacePage
 import io.github.vandmollevej.photopack.net.NameResult
 import io.github.vandmollevej.photopack.net.NameSuggestion
@@ -21,7 +22,11 @@ internal fun statusOf(
     done: Int = 0,
     faces: Int = 0,
     canSetUp: Boolean = false,
-) = PeopleStatus(enabled, state, total, done, faces, photosWithFaces = faces, canSetUp = canSetUp)
+    models: FaceModels = FaceModels.Ready,
+) = PeopleStatus(enabled, state, total, done, faces, photosWithFaces = faces, canSetUp = canSetUp, models = models)
+
+/** The face models of a made-up server: [doneMb] of 39 MB have come. */
+internal fun modelsOf(state: String, doneMb: Int = 0, error: String? = null) = FaceModels(state, doneMb * 1_000_000, 39_000_000, error)
 
 internal fun person(id: String, name: String?, photos: Int = 3) = Person(id, name, faces = photos, photos = photos, coverFaceId = "face-$id")
 
@@ -37,6 +42,7 @@ internal class FakeSource : PeopleSource {
     var photosReply: (String, String?) -> PeopleResult<PhotoPage> = { _, _ -> PeopleResult.Ok(PhotoPage(emptyList(), null)) }
     var facesReply: (String, String?) -> PeopleResult<FacePage> = { _, _ -> PeopleResult.Ok(FacePage(emptyList(), null)) }
     var switchOnReply: () -> PeopleResult<Unit> = { PeopleResult.Ok(Unit) }
+    var retryModelsReply: () -> PeopleResult<Unit> = { PeopleResult.Ok(Unit) }
     var nameReply: (String, String) -> PeopleResult<NameResult> = { id, _ -> PeopleResult.Ok(NameResult(id, null)) }
     var answerReply: () -> PeopleResult<Unit> = { PeopleResult.Ok(Unit) }
     var cropReply: (String) -> ThumbnailResult = { ThumbnailResult.Bytes(it.encodeToByteArray()) }
@@ -120,6 +126,11 @@ internal class FakeSource : PeopleSource {
     override suspend fun switchOn(): PeopleResult<Unit> {
         calls += "switchOn"
         return switchOnReply()
+    }
+
+    override suspend fun retryModels(): PeopleResult<Unit> {
+        calls += "retryModels"
+        return retryModelsReply()
     }
 
     override suspend fun faceCrop(faceId: String): ThumbnailResult {

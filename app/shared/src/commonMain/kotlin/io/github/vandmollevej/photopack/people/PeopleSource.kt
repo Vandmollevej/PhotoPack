@@ -18,6 +18,7 @@ import io.github.vandmollevej.photopack.net.personFaces
 import io.github.vandmollevej.photopack.net.peopleStatus
 import io.github.vandmollevej.photopack.net.personPhotos
 import io.github.vandmollevej.photopack.net.rejectGroup
+import io.github.vandmollevej.photopack.net.retryFaceModels
 import io.github.vandmollevej.photopack.net.skipGroup
 import io.github.vandmollevej.photopack.net.switchOnFaces
 import io.github.vandmollevej.photopack.net.trainingNext
@@ -50,8 +51,11 @@ interface PeopleSource {
 
     suspend fun ignore(faceId: String): PeopleResult<Unit>
 
-    /** Switches face recognition on for every folder (administrators only). */
+    /** Switches face recognition on for every folder (administrators only). The first time, the server downloads the face models. */
     suspend fun switchOn(): PeopleResult<Unit>
+
+    /** Asks the server to download the face models again after a failed download (administrators only). */
+    suspend fun retryModels(): PeopleResult<Unit>
 
     suspend fun faceCrop(faceId: String): ThumbnailResult
 }
@@ -81,6 +85,12 @@ class ApiPeopleSource(private val api: PhotoPackApi) : PeopleSource {
     override suspend fun ignore(faceId: String) = api.ignoreFace(faceId)
 
     override suspend fun switchOn(): PeopleResult<Unit> = when (val r = api.switchOnFaces()) {
+        is PeopleResult.Ok -> PeopleResult.Ok(Unit)
+        PeopleResult.NotSetUp -> PeopleResult.NotSetUp
+        is PeopleResult.Failed -> r
+    }
+
+    override suspend fun retryModels(): PeopleResult<Unit> = when (val r = api.retryFaceModels()) {
         is PeopleResult.Ok -> PeopleResult.Ok(Unit)
         PeopleResult.NotSetUp -> PeopleResult.NotSetUp
         is PeopleResult.Failed -> r

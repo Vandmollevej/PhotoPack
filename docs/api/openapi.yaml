@@ -828,7 +828,7 @@ paths:
                     items: { $ref: "#/components/schemas/Person" }
                   next_cursor: { type: string }
         "503":
-          description: Face recognition is not set up on this server (the models are missing)
+          description: Face recognition could not be started on this server (its database of faces could not be opened)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -836,7 +836,7 @@ paths:
     get:
       tags: [people]
       summary: Whether face recognition is on, and how far the reading of the photos has come
-      description: The numbers are about the folders that the user may read, and nothing else.
+      description: "The numbers are about the folders that the user may read, and nothing else. `models` says how far the two face models are: the package does not carry them (it must stay under 10 MB), the server fetches them the first time an administrator switches face recognition on, and every user may see how far it is. While they are not ready `state` is `preparing` and no photo is read."
       responses:
         "200":
           description: OK
@@ -1083,6 +1083,9 @@ paths:
         what was found in it is removed and found again. `global` puts the faces of the folder among all the other global folders
         (one person is one person in all of them); `folder` keeps the people of the folder to the folder; `off` removes
         what was found.
+
+        Face recognition being on starts the fetching of the face models when they are not on the NAS (and does nothing when they are
+        ready or on their way). So `{"enabled": true}` alone is also "try again" after a failed download.
       requestBody:
         required: true
         content:
@@ -1189,22 +1192,36 @@ components:
               similarity: { type: number, description: "0 to 1, how alike the group and the person are." }
     PeopleStatus:
       type: object
-      required: [enabled, state, photos_total, photos_done, faces, photos_with_faces, can_set_up]
+      required: [enabled, state, photos_total, photos_done, faces, photos_with_faces, can_set_up, models]
       properties:
         enabled: { type: boolean }
-        state: { type: string, enum: [off, paused, working, idle] }
+        state: { type: string, enum: [off, paused, preparing, working, idle], description: "preparing: face recognition is on, but the models are not here yet (see models)." }
         photos_total: { type: integer, description: "Photos that can be read for faces, in the folders that the user may read and that are on." }
         photos_done: { type: integer }
         faces: { type: integer }
         photos_with_faces: { type: integer }
         can_set_up: { type: boolean, description: "The user is an administrator and may use /admin/people." }
+        models: { $ref: "#/components/schemas/FaceModels" }
+    FaceModels:
+      type: object
+      description: How far the two face models are. They are fetched once, the first time face recognition is switched on, from a fixed public address, and their SHA-256 is checked.
+      required: [state, done, total]
+      properties:
+        state:
+          type: string
+          enum: [ready, missing, downloading, failed]
+          description: "ready: both files are here and right. missing: not here, and nothing is being fetched (face recognition is off). downloading: being fetched (error says why the last try did not work, when one did not). failed: the tries did not work; an administrator can try again (PUT /admin/people with enabled true)."
+        done: { type: integer, format: int64, description: "Bytes that are here and right, or have come." }
+        total: { type: integer, format: int64, description: "Bytes of both files (about 39 MB)." }
+        error: { type: string, description: "Why the last try failed, in a plain sentence. Absent when it did not." }
     AdminPeople:
       type: object
-      required: [enabled, paused, state, folders]
+      required: [enabled, paused, state, models, folders]
       properties:
         enabled: { type: boolean }
         paused: { type: boolean }
-        state: { type: string, enum: [off, paused, working, idle] }
+        state: { type: string, enum: [off, paused, preparing, working, idle] }
+        models: { $ref: "#/components/schemas/FaceModels" }
         folders:
           type: array
           items:

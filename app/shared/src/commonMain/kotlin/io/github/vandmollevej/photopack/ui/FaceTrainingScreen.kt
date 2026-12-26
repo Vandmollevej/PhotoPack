@@ -86,6 +86,16 @@ fun FaceTrainingScreen(services: AppServices, onBack: () -> Unit) {
                     TrainingPhase.Loading, TrainingPhase.Asking -> Text(stringResource(Res.string.people_loading), color = PhotoPackColors.Brown)
                     TrainingPhase.Finished -> Text(stringResource(Res.string.training_done), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
                     TrainingPhase.Off -> Text(stringResource(Res.string.people_off), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
+                    TrainingPhase.Preparing -> state.status?.let {
+                        ModelsNotice(
+                            it.models,
+                            canSetUp = it.canSetUp,
+                            busy = state.retrying,
+                            onRetry = controller::retryModels,
+                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                            centred = true,
+                        )
+                    }
                     TrainingPhase.NotSetUp -> Text(stringResource(Res.string.people_not_set_up), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
                     TrainingPhase.Failed -> {
                         Text(

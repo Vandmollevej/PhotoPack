@@ -18,7 +18,22 @@ data class Person(val id: String, val name: String?, val faces: Int, val photos:
 
 data class PeoplePage(val people: List<Person>, val nextCursor: String?)
 
-/** Whether face recognition is on, and how far the reading of the photos has come. [state] is off, paused, working or idle. */
+/**
+ * How far the two face models are. The PhotoPack package does not carry them (it has to stay small): the server downloads them
+ * once, the first time an administrator switches face recognition on. [state] is ready, missing, downloading or failed;
+ * [doneBytes] of [totalBytes] have come; [error] is why the last try did not work, in the server's own plain words.
+ */
+data class FaceModels(val state: String, val doneBytes: Int, val totalBytes: Int, val error: String? = null) {
+    companion object {
+        /** What an older server, which does not say anything about its models, is taken to have. */
+        val Ready = FaceModels(state = "ready", doneBytes = 0, totalBytes = 0)
+    }
+}
+
+/**
+ * Whether face recognition is on, and how far the reading of the photos has come. [state] is off, paused, preparing (it is
+ * on, but the models are not here yet: see [models]), working or idle.
+ */
 data class PeopleStatus(
     val enabled: Boolean,
     val state: String,
@@ -27,6 +42,7 @@ data class PeopleStatus(
     val faces: Int,
     val photosWithFaces: Int,
     val canSetUp: Boolean,
+    val models: FaceModels = FaceModels.Ready,
 )
 
 /** A named person that a group of faces looks like. */
@@ -52,13 +68,19 @@ data class NameResult(val personId: String, val mergedInto: String?)
 data class FaceFolder(val folderId: String, val name: String, val mode: String, val photosTotal: Int, val photosDone: Int)
 
 /** The settings of face recognition, which only an administrator may read and change. */
-data class FaceSettings(val enabled: Boolean, val paused: Boolean, val state: String, val folders: List<FaceFolder>)
+data class FaceSettings(
+    val enabled: Boolean,
+    val paused: Boolean,
+    val state: String,
+    val folders: List<FaceFolder>,
+    val models: FaceModels = FaceModels.Ready,
+)
 
 /** The answer to a request about people. */
 sealed interface PeopleResult<out T> {
     data class Ok<T>(val value: T) : PeopleResult<T>
 
-    /** The server has no face models, so face recognition is not available on it. */
+    /** Face recognition could not be started on the server (it says so with a 503), so it is not available on it. */
     data object NotSetUp : PeopleResult<Nothing>
 
     /** [message] is what the server said was wrong with the request (a name that is not valid, for example), when it said so. */
@@ -78,6 +100,16 @@ private fun parsePerson(e: JsonElement): Person? {
 
 private fun JsonElement?.asIds(): List<String> = (this as? JsonArray)?.mapNotNull { it.asText() }.orEmpty()
 
+private fun parseModels(e: JsonElement?): FaceModels {
+    val o = e as? JsonObject ?: return FaceModels.Ready // an older server does not say, and has the models in its package
+    return FaceModels(
+        state = o["state"].asText() ?: "ready",
+        doneBytes = o["done"].asInt() ?: 0,
+        totalBytes = o["total"].asInt() ?: 0,
+        error = o["error"].asText()?.takeIf { it.isNotBlank() },
+    )
+}
+
 private fun parseStatus(e: JsonElement?): PeopleStatus? {
     val o = e as? JsonObject ?: return null
     return PeopleStatus(
@@ -88,6 +120,7 @@ private fun parseStatus(e: JsonElement?): PeopleStatus? {
         faces = o["faces"].asInt() ?: 0,
         photosWithFaces = o["photos_with_faces"].asInt() ?: 0,
         canSetUp = o["can_set_up"].asBool() == true,
+        models = parseModels(o["models"]),
     )
 }
 
@@ -127,6 +160,7 @@ private fun parseSettings(e: JsonElement?): FaceSettings? {
         paused = o["paused"].asBool() == true,
         state = o["state"].asText() ?: "off",
         folders = folders,
+        models = parseModels(o["models"]),
     )
 }
 
@@ -260,7 +294,10 @@ suspend fun PhotoPackApi.faceCrop(faceId: String): ThumbnailResult {
 suspend fun PhotoPackApi.faceSettings(): PeopleResult<FaceSettings> =
     peopleCall(HttpMethod.Get, "/admin/people") { e -> parseSettings(e) }
 
-/** Switches face recognition on for every folder, with the people shared between them (administrators only). */
+/**
+ * Switches face recognition on for every folder, with the people shared between them (administrators only). The first time,
+ * the server starts to download the face models.
+ */
 suspend fun PhotoPackApi.switchOnFaces(): PeopleResult<FaceSettings> =
     peopleCall(
         HttpMethod.Put,
@@ -269,4 +306,15 @@ suspend fun PhotoPackApi.switchOnFaces(): PeopleResult<FaceSettings> =
             put("enabled", JsonPrimitive(true))
             put("all_folders", JsonPrimitive("global"))
         },
+    ) { e -> parseSettings(e) }
+
+/**
+ * Asks the server to download the face models again, after the download failed (administrators only). It is "on" once more
+ * and nothing else: the modes of the folders are left as they are.
+ */
+suspend fun PhotoPackApi.retryFaceModels(): PeopleResult<FaceSettings> =
+    peopleCall(
+        HttpMethod.Put,
+        "/admin/people",
+        body = buildJsonObject { put("enabled", JsonPrimitive(true)) },
     ) { e -> parseSettings(e) }

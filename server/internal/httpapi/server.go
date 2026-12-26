@@ -43,6 +43,7 @@ type Deps struct {
 	Now       func() time.Time // the clock of sharing (default time.Now)
 	People    *people.Service  // may be nil: the faces of the photos are then not available (503)
 	Faces     FaceJob          // the background job that reads the photos for faces; may be nil
+	Models    ModelFetcher     // gets the face models when face recognition is switched on; may be nil (the models are then taken to be there)
 }
 
 // Server holds the dependencies of the HTTP handlers.

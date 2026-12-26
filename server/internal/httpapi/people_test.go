@@ -16,6 +16,7 @@ import (
 	"github.com/Vandmollevej/PhotoPack/server/internal/access"
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
 	"github.com/Vandmollevej/PhotoPack/server/internal/facecv"
+	"github.com/Vandmollevej/PhotoPack/server/internal/modelfetch"
 	"github.com/Vandmollevej/PhotoPack/server/internal/people"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
@@ -37,11 +38,21 @@ func (f *fakeJob) Progress() map[string]people.Progress {
 }
 func (f *fakeJob) Kick() { f.kicked++ }
 
+// fakeModels stands in for the fetching of the face models.
+type fakeModels struct {
+	status modelfetch.Status
+	starts int
+}
+
+func (f *fakeModels) Status() modelfetch.Status { return f.status }
+func (f *fakeModels) Start()                    { f.starts++ }
+
 type peopleEnv struct {
-	h    http.Handler
-	svc  *people.Service
-	job  *fakeJob
-	dir  string
+	h      http.Handler
+	svc    *people.Service
+	job    *fakeJob
+	models *fakeModels
+	dir    string
 	face map[string]string // the ids of the faces, by a short name
 }
 
@@ -83,7 +94,10 @@ func newPeopleLibrary(t *testing.T) *peopleEnv {
 	dir := t.TempDir()
 	svc.SetCropDir(dir)
 
-	env := &peopleEnv{svc: svc, job: &fakeJob{}, dir: dir, face: map[string]string{}}
+	env := &peopleEnv{
+		svc: svc, job: &fakeJob{}, dir: dir, face: map[string]string{},
+		models: &fakeModels{status: modelfetch.Status{State: modelfetch.Ready, Done: 100, Total: 100}},
+	}
 	record := func(photo, folder, key string, hours int, emb ...[facecv.EmbeddingSize]float32) {
 		t.Helper()
 		var fs []facecv.Face
@@ -126,6 +140,7 @@ func newPeopleLibrary(t *testing.T) *peopleEnv {
 		},
 		People: svc,
 		Faces:  env.job,
+		Models: env.models,
 	}).Handler()
 	return env
 }
@@ -401,6 +416,74 @@ func TestPeopleStatusIsAboutTheFoldersOfTheUser(t *testing.T) {
 	}
 	if !admin.CanSetUp || admin.PhotosTotal != 0 {
 		t.Errorf("admin: %+v", admin)
+	}
+}
+
+func TestTheStatusSaysHowFarTheFaceModelsAre(t *testing.T) {
+	env := newPeopleLibrary(t)
+	read := func(user string) peopleStatusJSON {
+		t.Helper()
+		rec := peopleCall(env.h, http.MethodGet, "/api/v1/people/status", user, "")
+		var st peopleStatusJSON
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || rec.Code != 200 {
+			t.Fatalf("%s: %d %s", user, rec.Code, rec.Body.String())
+		}
+		return st
+	}
+	if m := read("parent").Models; m.State != "ready" || m.Done != 100 || m.Total != 100 || m.Error != "" {
+		t.Errorf("ready: %+v", m)
+	}
+	env.models.status = modelfetch.Status{State: modelfetch.Downloading, Done: 12_000_000, Total: 38_926_091}
+	for _, user := range []string{"parent", "guest", "admin"} { // everyone sees how far it is
+		if m := read(user).Models; m.State != "downloading" || m.Done != 12_000_000 || m.Total != 38_926_091 {
+			t.Errorf("%s while downloading: %+v", user, m)
+		}
+	}
+	env.models.status = modelfetch.Status{State: modelfetch.Failed, Done: 0, Total: 38_926_091, Error: "the download address cannot be reached"}
+	rec := peopleCall(env.h, http.MethodGet, "/api/v1/people/status", "parent", "")
+	if !strings.Contains(rec.Body.String(), `"models":{"state":"failed","done":0,"total":38926091,"error":"the download address cannot be reached"}`) {
+		t.Errorf("failed: %s", rec.Body.String())
+	}
+	if m := read("admin").Models; m.State != "failed" || m.Error == "" {
+		t.Errorf("failed: %+v", m)
+	}
+	// The administrator sees it among the settings too.
+	var adm adminPeopleJSON
+	rec = peopleCall(env.h, http.MethodGet, "/api/v1/admin/people", "admin", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &adm); err != nil || adm.Models.State != "failed" {
+		t.Errorf("settings: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSwitchingFaceRecognitionOnFetchesTheModels(t *testing.T) {
+	env := newPeopleLibrary(t)
+	env.models.status = modelfetch.Status{State: modelfetch.Missing, Total: 38_926_091}
+	// Not on, so nothing is fetched (not for a change that only sets a mode, or switches it off).
+	for _, body := range []string{`{"enabled":false}`, `{"paused":true}`, `{"all_folders":"off"}`} {
+		if rec := peopleCall(env.h, http.MethodPut, "/api/v1/admin/people", "admin", body); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if env.models.starts != 0 {
+		t.Fatalf("the models were fetched for face recognition that is off (%d starts)", env.models.starts)
+	}
+	// The administrator switches it on: the fetching starts, and the answer already says how far it is.
+	rec := peopleCall(env.h, http.MethodPut, "/api/v1/admin/people", "admin", `{"enabled":true,"all_folders":"global"}`)
+	if rec.Code != http.StatusOK || env.models.starts != 1 {
+		t.Fatalf("switching on: %d %s, %d starts", rec.Code, rec.Body.String(), env.models.starts)
+	}
+	var adm adminPeopleJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &adm); err != nil || adm.Models.State != "missing" || adm.Models.Total != 38_926_091 {
+		t.Errorf("the answer: %s", rec.Body.String())
+	}
+	// "Try again" is the same request without the folders: it starts the fetching once more after a failure.
+	env.models.status = modelfetch.Status{State: modelfetch.Failed, Error: "the download address cannot be reached"}
+	if rec := peopleCall(env.h, http.MethodPut, "/api/v1/admin/people", "admin", `{"enabled":true}`); rec.Code != http.StatusOK || env.models.starts != 2 {
+		t.Fatalf("trying again: %d, %d starts", rec.Code, env.models.starts)
+	}
+	// Only an administrator may start it.
+	if rec := peopleCall(env.h, http.MethodPut, "/api/v1/admin/people", "parent", `{"enabled":true}`); rec.Code != http.StatusForbidden || env.models.starts != 2 {
+		t.Errorf("a user who is not an administrator: %d, %d starts", rec.Code, env.models.starts)
 	}
 }
 

@@ -1,10 +1,12 @@
 package io.github.vandmollevej.photopack.people
 
+import io.github.vandmollevej.photopack.net.FaceModels
 import io.github.vandmollevej.photopack.net.NameResult
 import io.github.vandmollevej.photopack.net.PeopleResult
 import io.github.vandmollevej.photopack.net.Problem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -230,6 +232,77 @@ class TrainingControllerTest {
         c2.start()
         runCurrent()
         assertEquals(TrainingPhase.NotSetUp, c2.state.value.phase)
+    }
+
+    @Test
+    fun whileTheModelsAreDownloadedNothingIsAskedAndTheQuestionsComeWhenTheyAreHere() = runTest {
+        val source = fakeWith(group("g1"), group("g2"))
+        var round = 0
+        source.statusReply = {
+            round++
+            PeopleResult.Ok(
+                if (round < 3) {
+                    statusOf(state = "preparing", canSetUp = true, models = modelsOf("downloading", doneMb = round * 15))
+                } else {
+                    statusOf(state = "idle", faces = 4)
+                },
+            )
+        }
+        val controller = TrainingController(source, this, pollMillis = 10_000, downloadPollMillis = 2_000)
+        controller.start()
+        runCurrent()
+        // Nothing has been read, so nothing is asked about: the download is shown.
+        assertEquals(TrainingPhase.Preparing, controller.state.value.phase)
+        assertEquals(15_000_000, controller.state.value.status?.models?.doneBytes)
+        assertTrue(source.calls.none { it.startsWith("training:") })
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(30_000_000, controller.state.value.status?.models?.doneBytes)
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(TrainingPhase.Asking, controller.state.value.phase)
+        assertEquals("g1", controller.state.value.item?.personId)
+        controller.stop()
+    }
+
+    @Test
+    fun aFailedDownloadCanBeTriedAgainByAnAdministrator() = runTest {
+        val source = fakeWith(group("g1"))
+        var models = modelsOf("failed", error = "the download address cannot be reached")
+        source.statusReply = { PeopleResult.Ok(statusOf(state = if (models.state == "ready") "idle" else "preparing", canSetUp = true, models = models)) }
+        source.retryModelsReply = {
+            models = FaceModels.Ready
+            PeopleResult.Ok(Unit)
+        }
+        val controller = TrainingController(source, this)
+        controller.start()
+        runCurrent()
+        assertEquals(TrainingPhase.Preparing, controller.state.value.phase)
+        assertEquals("failed", controller.state.value.status?.models?.state)
+
+        controller.retryModels()
+        controller.retryModels() // not sent twice
+        runCurrent()
+        assertEquals(1, source.calls.count { it == "retryModels" })
+        assertEquals(TrainingPhase.Asking, controller.state.value.phase)
+        assertFalse(controller.state.value.retrying)
+        controller.stop()
+    }
+
+    @Test
+    fun aFailureWhenTryingTheDownloadAgainIsSaidAndTheModelsStayShown() = runTest {
+        val source = fakeWith(group("g1"))
+        source.statusReply = { PeopleResult.Ok(statusOf(state = "preparing", canSetUp = true, models = modelsOf("failed"))) }
+        source.retryModelsReply = { PeopleResult.Failed(Problem.Unreachable) }
+        val controller = TrainingController(source, this)
+        controller.start()
+        runCurrent()
+        controller.retryModels()
+        runCurrent()
+        assertEquals(TrainingPhase.Preparing, controller.state.value.phase)
+        assertEquals(Problem.Unreachable, controller.state.value.problem)
+        assertFalse(controller.state.value.retrying)
+        controller.stop()
     }
 
     @Test

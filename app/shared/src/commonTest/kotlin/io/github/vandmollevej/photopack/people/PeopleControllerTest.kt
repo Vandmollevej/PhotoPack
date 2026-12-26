@@ -144,6 +144,104 @@ class PeopleControllerTest {
     }
 
     @Test
+    fun whileTheModelsAreDownloadedTheProgressIsAskedForOftenAndStopsWhenTheyAreHere() = runTest {
+        val source = FakeSource()
+        var round = 0
+        source.statusReply = {
+            round++
+            PeopleResult.Ok(
+                if (round < 4) {
+                    statusOf(state = "preparing", canSetUp = true, models = modelsOf("downloading", doneMb = round * 10))
+                } else {
+                    statusOf(state = "working", total = 100, done = 1, faces = 1)
+                },
+            )
+        }
+        val controller = PeopleController(source, this, pollMillis = 10_000, downloadPollMillis = 2_000)
+        controller.start()
+        runCurrent()
+        assertEquals(PeoplePhase.Ready, controller.state.value.phase)
+        assertEquals(10_000_000, controller.state.value.status?.models?.doneBytes)
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(20_000_000, controller.state.value.status?.models?.doneBytes)
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(30_000_000, controller.state.value.status?.models?.doneBytes)
+        // The models are here: the photos are being read, and the server is asked at the slower pace.
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals("working", controller.state.value.status?.state)
+        val asked = source.calls.count { it == "status" }
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(asked, source.calls.count { it == "status" })
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertEquals(asked + 1, source.calls.count { it == "status" })
+        controller.stop()
+    }
+
+    @Test
+    fun aFailedDownloadIsAskedForNowAndThenAndAnAdministratorCanTryAgain() = runTest {
+        val source = FakeSource()
+        var models = modelsOf("failed", error = "the download address cannot be reached")
+        source.statusReply = {
+            PeopleResult.Ok(statusOf(state = if (models.state == "ready") "idle" else "preparing", canSetUp = true, models = models))
+        }
+        source.retryModelsReply = {
+            models = modelsOf("downloading", doneMb = 1)
+            PeopleResult.Ok(Unit)
+        }
+        val controller = PeopleController(source, this, pollMillis = 10_000, downloadPollMillis = 2_000)
+        controller.start()
+        runCurrent()
+        assertEquals("failed", controller.state.value.status?.models?.state)
+        assertEquals("the download address cannot be reached", controller.state.value.status?.models?.error)
+        // A failure is not asked about every two seconds.
+        val asked = source.calls.count { it == "status" }
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(asked, source.calls.count { it == "status" })
+
+        controller.retryModels()
+        runCurrent()
+        assertTrue("retryModels" in source.calls)
+        assertFalse(controller.state.value.switchingOn)
+        assertEquals("downloading", controller.state.value.status?.models?.state)
+        controller.stop()
+    }
+
+    @Test
+    fun tryingTheDownloadAgainIsNotSentTwiceAtOnce() = runTest {
+        val source = FakeSource()
+        source.statusReply = { PeopleResult.Ok(statusOf(state = "preparing", canSetUp = true, models = modelsOf("failed"))) }
+        val controller = PeopleController(source, this)
+        controller.start()
+        runCurrent()
+        controller.retryModels()
+        controller.retryModels()
+        runCurrent()
+        assertEquals(1, source.calls.count { it == "retryModels" })
+        controller.stop()
+    }
+
+    @Test
+    fun aFailureWhenTryingTheDownloadAgainIsSaid() = runTest {
+        val source = FakeSource()
+        source.statusReply = { PeopleResult.Ok(statusOf(state = "preparing", canSetUp = true, models = modelsOf("failed"))) }
+        source.retryModelsReply = { PeopleResult.Failed(Problem.Unreachable) }
+        val controller = PeopleController(source, this)
+        controller.start()
+        runCurrent()
+        controller.retryModels()
+        runCurrent()
+        assertEquals(PeoplePhase.Failed, controller.state.value.phase)
+        assertEquals(Problem.Unreachable, controller.state.value.problem)
+        controller.stop()
+    }
+
+    @Test
     fun aServerThatKeepsHandingOutTheSameCursorEndsInAFailure() = runTest {
         val source = FakeSource()
         source.peopleReply = { PeopleResult.Ok(PeoplePage(listOf(person("a", "Anna")), "same")) }

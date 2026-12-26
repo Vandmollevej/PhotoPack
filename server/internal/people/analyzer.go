@@ -50,6 +50,9 @@ const (
 	StateWorking State = "working"
 	// StateIdle means every photo that is to be read has been read.
 	StateIdle State = "idle"
+	// StatePreparing means face recognition is on, but the models are not here yet (they are being fetched, or could not be):
+	// no photo is read until they are.
+	StatePreparing State = "preparing"
 )
 
 // Progress is how far the reading of a folder has come: its photos that can be read for faces, and how many are done.
@@ -76,8 +79,10 @@ type AnalyzerOptions struct {
 type Analyzer struct {
 	svc *Service
 	lib Library
-	eng Engine
 	opt AnalyzerOptions
+
+	engMu sync.RWMutex
+	eng   Engine // nil until the models are here (SetEngine)
 
 	kick     chan struct{}
 	mu       sync.Mutex
@@ -85,7 +90,7 @@ type Analyzer struct {
 	working  atomic.Bool
 }
 
-// NewAnalyzer creates the job.
+// NewAnalyzer creates the job. eng may be nil: the models are then handed over later, with SetEngine.
 func NewAnalyzer(svc *Service, lib Library, eng Engine, opt AnalyzerOptions) *Analyzer {
 	if opt.Workers <= 0 {
 		opt.Workers = 2
@@ -103,6 +108,20 @@ func NewAnalyzer(svc *Service, lib Library, eng Engine, opt AnalyzerOptions) *An
 		svc.SetCropDir(opt.CropDir)
 	}
 	return &Analyzer{svc: svc, lib: lib, eng: eng, opt: opt, kick: make(chan struct{}, 1), progress: map[string]Progress{}}
+}
+
+// SetEngine hands the job the models, when they have been fetched and loaded (NewAnalyzer may be given none). Until then no
+// photo is read, and State says StatePreparing.
+func (a *Analyzer) SetEngine(eng Engine) {
+	a.engMu.Lock()
+	a.eng = eng
+	a.engMu.Unlock()
+}
+
+func (a *Analyzer) engine() Engine {
+	a.engMu.RLock()
+	defer a.engMu.RUnlock()
+	return a.eng
 }
 
 // Kick asks the job to look at the folders now (after a setting changed).
@@ -136,6 +155,9 @@ func (a *Analyzer) State(ctx context.Context) State {
 	}
 	if paused, _ := a.svc.Paused(ctx); paused {
 		return StatePaused
+	}
+	if a.engine() == nil {
+		return StatePreparing
 	}
 	if a.working.Load() {
 		return StateWorking
@@ -188,6 +210,9 @@ func (a *Analyzer) cycle(ctx context.Context) {
 	}
 	if on, err := a.svc.Enabled(ctx); err != nil || !on {
 		return
+	}
+	if a.engine() == nil {
+		return // the models are not here yet; SetEngine and Kick bring the job back
 	}
 	modes, err := a.svc.db.FolderModes(ctx)
 	if err != nil || len(modes) == 0 {
@@ -331,6 +356,10 @@ func (a *Analyzer) waitWhilePaused(ctx context.Context) bool {
 // process reads one photo and stores what is in it. A photo that cannot be read is noted as read with the reason, so it is
 // not tried again until the file changes.
 func (a *Analyzer) process(ctx context.Context, j job) {
+	eng := a.engine()
+	if eng == nil {
+		return // not read, and not noted as read: the models are not here
+	}
 	rec := Recording{
 		PhotoID: j.photo.ID, FolderID: j.folder.ID, Scope: j.scope,
 		TakenAt: j.photo.TakenAt, Size: j.photo.Size, ModTime: j.photo.ModTime,
@@ -339,7 +368,7 @@ func (a *Analyzer) process(ctx context.Context, j job) {
 	var analysis *facecv.Analysis
 	if why == "" {
 		var err error
-		analysis, err = a.eng.Analyze(img, orientation)
+		analysis, err = eng.Analyze(img, orientation)
 		switch {
 		case errors.Is(err, facecv.ErrTooLarge):
 			why = "the picture is too large"
