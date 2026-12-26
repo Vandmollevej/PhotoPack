@@ -34,7 +34,7 @@
     <string name="problem_server_invalid">That is not a valid QuickConnect ID or address.</string>
     <string name="problem_quickconnect_not_found">No NAS with that QuickConnect ID was found.</string>
     <string name="problem_no_direct_route">The NAS was found, but it cannot be reached directly. PhotoPack cannot use the QuickConnect relay. Use a domain name that reaches the NAS from the internet, a VPN, or the home network.</string>
-    <string name="problem_unreachable">The server cannot be reached. Check the address, the internet connection, and that the port is open to the internet.</string>
+    <string name="problem_unreachable">The NAS cannot be reached. Check the address, your internet connection and that the NAS is switched on, then try again.</string>
     <string name="problem_certificate">This phone does not trust the certificate of the server. Use the domain name that the certificate was made for, not an IP address.</string>
     <string name="problem_not_dsm">Something answered, but it is not the Synology DSM that was asked for.</string>
     <string name="problem_wrong_credentials">Wrong user name or password.</string>
@@ -47,11 +47,15 @@
     <string name="problem_password_expired">The password has expired. Change it in DSM.</string>
     <string name="problem_password_must_change">DSM requires a new password. Change it in DSM.</string>
     <string name="problem_session_ended">DSM has ended your login. Log in again.</string>
-    <string name="problem_photopack_missing">DSM answered, but PhotoPack is not there. Install the PhotoPack package on the NAS and start it.</string>
-    <string name="problem_photopack_down">DSM answered, but PhotoPack does not. Check that the PhotoPack package is running on the NAS.</string>
+    <string name="problem_photopack_missing">PhotoPack was not found on the NAS. In DSM, open Package Center, install the PhotoPack package and start it, then try again.</string>
+    <string name="problem_photopack_down">PhotoPack on the NAS is not answering. In DSM, open Package Center and check that PhotoPack is running, then try again.</string>
+    <string name="problem_home_network_only">PhotoPack on the NAS did not let this phone in. For now it only works on your home network, so connect to your home Wi-Fi. If you are at home already, check in Package Center that PhotoPack is installed and running.</string>
     <string name="problem_login_check_failed">PhotoPack could not check your login with DSM. Try again in a minute.</string>
     <string name="problem_server_failed">PhotoPack on the NAS reported an error. Try again later.</string>
+    <string name="problem_server_too_old">The PhotoPack package on the NAS is too old for this app. Install the newest PhotoPack package in Package Center.</string>
+    <string name="problem_server_too_new">The PhotoPack package on the NAS is newer than this app. Update the app.</string>
     <string name="problem_server_version">This app and the PhotoPack package on the NAS do not fit together. Update the app or the package.</string>
+    <string name="problem_still_reading">PhotoPack is still reading your photo folders for the first time. More photos will come, so try again in a few minutes.</string>
     <string name="problem_dsm_error">DSM answered with an error.</string>
     <string name="problem_unexpected">Something unexpected happened. Try again.</string>
     <string name="library_loading">Loading photos…</string>

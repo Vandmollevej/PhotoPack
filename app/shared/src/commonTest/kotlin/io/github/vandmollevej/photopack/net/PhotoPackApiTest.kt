@@ -1,12 +1,19 @@
 package io.github.vandmollevej.photopack.net
 
 import io.github.vandmollevej.photopack.domain.MediaKind
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.HttpRequestData
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -14,6 +21,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+private fun htmlHeaders() = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString())
 
 class PhotoPackApiTest {
     private val session = Session(baseUrl = "https://nas.example.net:5001", account = "peter", sid = "SID-ABCD1234", synoToken = "TOKEN-ABCD1")
@@ -78,7 +87,7 @@ class PhotoPackApiTest {
                 "me" -> json("""{"id":"u-1","name":"Peter","is_admin":true,"groups":["users","administrators"]}""")
                 else -> json(
                     """[{"id":"f1","name":"family","kind":"shared","rights":{"read":true,"upload":true,"delete":false,"share":false}},
-                       {"id":"f2","name":"public","kind":"shared","rights":{"read":true}},
+                       {"id":"f2","name":"public","kind":"shared","rights":{"read":true},"reading":true},
                        {"nope":1}]""",
                 )
             }
@@ -89,6 +98,8 @@ class PhotoPackApiTest {
         assertEquals(listOf("f1", "f2"), folders.map { it.id }) // the one without an id is left out
         assertEquals(FolderRights(read = true, upload = true, delete = false, share = false), folders[0].rights)
         assertEquals(FolderRights(read = true, upload = false, delete = false, share = false), folders[1].rights)
+        // The server leaves `reading` out when the first reading of the folder is done.
+        assertEquals(listOf(false, true), folders.map { it.reading })
     }
 
     @Test
@@ -137,11 +148,13 @@ class PhotoPackApiTest {
             401 to Problem.SessionEnded,
             404 to Problem.PhotoPackMissing,
             302 to Problem.PhotoPackMissing,
+            403 to Problem.HomeNetworkOnly,
             502 to Problem.PhotoPackDown,
             504 to Problem.PhotoPackDown,
             503 to Problem.LoginCheckFailed,
             500 to Problem.ServerFailed,
-            403 to Problem.Unexpected,
+            // Only what nothing else stands for is unexpected.
+            400 to Problem.Unexpected,
             418 to Problem.Unexpected,
         )
         for ((status, problem) in expected) {
@@ -152,16 +165,80 @@ class PhotoPackApiTest {
     }
 
     @Test
-    fun aPageThatIsNotPhotoPackIsToldApartFromOneThatIsBroken() = runTest {
-        // DSM answers an unknown path with its own page: 200, but HTML.
-        val html = api { respond("<html>DSM</html>", HttpStatusCode.OK) }
-        assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), html.info())
-        assertEquals(ApiResult.Failed(Problem.Unexpected), html.me())
-        // JSON, but not what PhotoPack answers.
+    fun theQuestionWhetherPhotoPackIsThereIsNeverAnsweredWithUnexpectedOrWithAnEndedLogin() = runTest {
+        // /info needs no login, so what comes back that is not PhotoPack's own answer says that PhotoPack is not there or not running.
+        val expected = mapOf(
+            404 to Problem.PhotoPackMissing,
+            302 to Problem.PhotoPackMissing,
+            401 to Problem.PhotoPackMissing,
+            400 to Problem.PhotoPackMissing,
+            418 to Problem.PhotoPackMissing,
+            403 to Problem.HomeNetworkOnly,
+            502 to Problem.PhotoPackDown,
+            503 to Problem.PhotoPackDown,
+            504 to Problem.PhotoPackDown,
+            500 to Problem.ServerFailed,
+        )
+        for ((status, problem) in expected) {
+            val api = api { respond("", HttpStatusCode.fromValue(status)) }
+            assertEquals(ApiResult.Failed(problem), api.info(), "status $status")
+        }
+    }
+
+    /** What comes back at the address of PhotoPack when the package is not installed, is switched off, or has stopped. */
+    private enum class NoPhotoPack {
+        PageOfDsm,
+        NothingAtAll,
+        NoContent,
+        PlainText,
+        NotFoundWithAPage,
+        NotFoundWithNothing,
+        Redirect,
+        ;
+
+        fun answer(scope: MockRequestHandleScope) = with(scope) {
+            when (this@NoPhotoPack) {
+                PageOfDsm -> respond("<html><body>DSM</body></html>", HttpStatusCode.OK, htmlHeaders())
+                NothingAtAll -> respond("", HttpStatusCode.OK)
+                NoContent -> respond("", HttpStatusCode.NoContent)
+                PlainText -> respond("Not Found", HttpStatusCode.OK)
+                NotFoundWithAPage -> respond("<html><head><title>404 Not Found</title></head></html>", HttpStatusCode.NotFound, htmlHeaders())
+                NotFoundWithNothing -> respond("", HttpStatusCode.NotFound)
+                Redirect -> respond("", HttpStatusCode.Found)
+            }
+        }
+    }
+
+    @Test
+    fun aPackageThatIsNotThereIsSaidSoWhateverComesBack() = runTest {
+        // A page of DSM, nothing at all, a plain word, a 404 with or without a page, a redirect: never the sentence for the unexpected.
+        for (kind in NoPhotoPack.entries) {
+            val api = api { kind.answer(this) }
+            assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), api.info(), "$kind")
+            assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), api.me(), "$kind")
+            assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), api.folders(), "$kind")
+            assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), api.photos(null), "$kind")
+        }
+    }
+
+    @Test
+    fun jsonThatIsNotWhatPhotoPackAnswersIsNotPhotoPackBeforeAndAnotherVersionAfterTheProbe() = runTest {
         val other = api { json("""{"hello":"world"}""") }
         assertEquals(ApiResult.Failed(Problem.PhotoPackMissing), other.info())
-        assertEquals(ApiResult.Failed(Problem.Unexpected), other.photos(null))
-        assertEquals(ApiResult.Failed(Problem.Unexpected), other.folders())
+        assertEquals(ApiResult.Failed(Problem.ServerVersion), other.me())
+        assertEquals(ApiResult.Failed(Problem.ServerVersion), other.photos(null))
+        assertEquals(ApiResult.Failed(Problem.ServerVersion), other.folders())
+    }
+
+    @Test
+    fun theVersionOfTheApiTellsWhichOfTheTwoIsOlder() {
+        assertNull(problemForApi("v1"))
+        assertEquals(Problem.ServerTooNew, problemForApi("v2"))
+        assertEquals(Problem.ServerTooNew, problemForApi("v10"))
+        assertEquals(Problem.ServerTooOld, problemForApi("v0"))
+        for (odd in listOf("", "v", "1", "V1", "v1.1", "v-1", " v1", "latest")) {
+            assertEquals(Problem.ServerVersion, problemForApi(odd), "'$odd'")
+        }
     }
 
     @Test
@@ -171,6 +248,39 @@ class PhotoPackApiTest {
         assertEquals(ThumbnailResult.Failed(Problem.Unreachable), down.thumbnail("p", ThumbSize.Small, ThumbFit.Original))
         val certificate = api { throw RuntimeException("javax.net.ssl.SSLHandshakeException: Trust anchor for certification path not found") }
         assertEquals(ApiResult.Failed(Problem.CertificateNotTrusted), certificate.info())
+    }
+
+    @Test
+    fun aTimeOutAndAConnectionThatFailsAreBothAServerThatCannotBeReached() = runTest {
+        // What the engines of the two platforms throw when the time runs out or no connection can be made.
+        val errors = listOf(
+            RuntimeException("Request timeout has expired [url=https://nas.example.net:5001/photopack/api/v1/info, request_timeout=30000 ms]"),
+            RuntimeException("Connect timeout has expired [url=https://nas.example.net:5001/photopack/api/v1/info, connect_timeout=5000 ms]"),
+            RuntimeException("java.net.SocketTimeoutException: timeout"),
+            RuntimeException("java.net.ConnectException: Connection refused"),
+            RuntimeException("java.net.UnknownHostException: Unable to resolve host \"nas.example.net\": No address associated with hostname"),
+            RuntimeException("Error Domain=NSURLErrorDomain Code=-1001 \"The request timed out.\""),
+            RuntimeException("Error Domain=NSURLErrorDomain Code=-1004 \"Could not connect to the server.\""),
+            RuntimeException("Error Domain=NSURLErrorDomain Code=-1009 \"The Internet connection appears to be offline.\""),
+            // Ktor ends a request that runs out of time by cancelling it, and that reaches the caller as a cancellation.
+            CancellationException("Request timeout has expired"),
+        )
+        for (error in errors) {
+            val api = api { throw error }
+            assertEquals(ApiResult.Failed(Problem.Unreachable), api.info(), "${error.message}")
+            assertEquals(ApiResult.Failed(Problem.Unreachable), api.me(), "${error.message}")
+            assertEquals(ApiResult.Failed(Problem.Unreachable), api.photos(null), "${error.message}")
+            assertEquals(ThumbnailResult.Failed(Problem.Unreachable), api.thumbnail("p", ThumbSize.Small, ThumbFit.Original), "${error.message}")
+        }
+    }
+
+    @Test
+    fun aNasThatNeverAnswersIsGivenUpOnByTheTimeOfTheClient() = runTest {
+        val client = HttpClient(MockEngine { awaitCancellation() }) { install(HttpTimeout) { requestTimeoutMillis = 100 } }
+        val api = PhotoPackApi(client, session)
+        assertEquals(ApiResult.Failed(Problem.Unreachable), api.info())
+        assertEquals(ApiResult.Failed(Problem.Unreachable), api.me())
+        client.close()
     }
 
     @Test
