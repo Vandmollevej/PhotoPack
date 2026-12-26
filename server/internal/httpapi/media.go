@@ -310,6 +310,7 @@ func (s *Server) warmRound(ctx context.Context) (made int) {
 		}
 		cursor = next
 	}
+	return made
 }
 
 // warmOne makes the thumbnails of one photo that are not there yet.
