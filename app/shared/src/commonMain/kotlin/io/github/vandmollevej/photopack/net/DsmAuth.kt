@@ -53,6 +53,8 @@ class DsmAuth(private val http: HttpClient) {
     /**
      * [code] is the one-time code of two-step verification when DSM has asked for it. Sent with it, DSM answers with an
      * id for this phone. [deviceId] is such an id from an earlier login: sent instead of a code, it lets DSM skip the code.
+     * With [rememberDevice] false (the user does not want this phone remembered) DSM is not asked for an id and is sent
+     * none, so the code is needed at every login.
      */
     suspend fun login(
         baseUrl: String,
@@ -61,6 +63,7 @@ class DsmAuth(private val http: HttpClient) {
         code: String?,
         deviceId: String?,
         deviceName: String,
+        rememberDevice: Boolean = true,
     ): LoginResult {
         val response: HttpResponse = try {
             http.submitForm(
@@ -76,10 +79,12 @@ class DsmAuth(private val http: HttpClient) {
                     when {
                         !code.isNullOrBlank() -> {
                             append("otp_code", code.trim())
-                            append("enable_device_token", "yes")
-                            append("device_name", deviceName)
+                            if (rememberDevice) {
+                                append("enable_device_token", "yes")
+                                append("device_name", deviceName)
+                            }
                         }
-                        !deviceId.isNullOrBlank() -> {
+                        rememberDevice && !deviceId.isNullOrBlank() -> {
                             append("device_name", deviceName)
                             append("device_id", deviceId)
                         }
