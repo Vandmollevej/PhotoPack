@@ -26,7 +26,11 @@ data class Me(val id: String, val name: String, val isAdmin: Boolean, val groups
 /** What the user may do in a folder, as DSM says. */
 data class FolderRights(val read: Boolean, val upload: Boolean, val delete: Boolean, val share: Boolean)
 
-data class LibraryFolder(val id: String, val name: String, val kind: String, val rights: FolderRights)
+/**
+ * A folder the user may see. [reading] is the server saying that the first reading of the folder is not done: the photos
+ * come as they are found, so the list of them is not whole yet.
+ */
+data class LibraryFolder(val id: String, val name: String, val kind: String, val rights: FolderRights, val reading: Boolean = false)
 
 /** One page of the photo list, newest first. [nextCursor] is null on the last page. */
 data class PhotoPage(val photos: List<Photo>, val nextCursor: String?)
@@ -65,8 +69,11 @@ private sealed interface Fetched {
 class PhotoPackApi(private val http: HttpClient, private val session: Session) {
     private val base = session.baseUrl.trimEnd('/') + "/photopack/api/v1"
 
-    /** Who answers at `/photopack`. Needs no login, which makes it the test for "is PhotoPack there at all". */
-    suspend fun info(): ApiResult<ServerInfo> = getJson("/info", notPhotoPack = Problem.PhotoPackMissing) { element ->
+    /**
+     * Who answers at `/photopack`. Needs no login, which makes it the test for "is PhotoPack there at all": whatever
+     * comes back that is not PhotoPack's own answer says that it is not there (or not running), never "unexpected".
+     */
+    suspend fun info(): ApiResult<ServerInfo> = getJson("/info", probe = true) { element ->
         val o = element as? JsonObject ?: return@getJson null
         val name = o["name"].asText()
         val version = o["version"].asText()
@@ -135,26 +142,38 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
         Fetched.Failed(e.toProblem())
     }
 
+    /**
+     * [probe] is for the one call that asks whether PhotoPack is there at all. Everything that comes back from it and is
+     * not PhotoPack's own answer says "not there"; for the other calls PhotoPack has been seen to answer already, so
+     * the same thing says that the app and the package do not fit together.
+     */
     private suspend fun <T> getJson(
         path: String,
         query: List<Pair<String, String>> = emptyList(),
-        notPhotoPack: Problem = Problem.Unexpected,
+        probe: Boolean = false,
         read: (JsonElement) -> T?,
     ): ApiResult<T> {
         val reply = when (val fetched = fetch(path, query, accept = "application/json")) {
             is Fetched.Failed -> return ApiResult.Failed(fetched.problem)
             is Fetched.Reply -> fetched
         }
-        problemForStatus(reply.status)?.let { return ApiResult.Failed(it) }
+        problemForStatus(reply.status, probe)?.let { return ApiResult.Failed(it) }
         val parsed = try {
             Json.parseToJsonElement(reply.body.decodeToString())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null // DSM's own page for a path it does not know is HTML, not JSON
+            // Not JSON at all. DSM's own page for a path it does not know is HTML, and a package that is stopped answers nothing.
+            return ApiResult.Failed(Problem.PhotoPackMissing)
         }
-        val value = parsed?.let(read)
-        return if (value != null) ApiResult.Ok(value) else ApiResult.Failed(notPhotoPack)
+        // A bare word or number is not what a PhotoPack answers either: a page of HTML without a space in it reads as one.
+        if (parsed !is JsonObject && parsed !is JsonArray) return ApiResult.Failed(Problem.PhotoPackMissing)
+        val value = read(parsed)
+        return if (value != null) {
+            ApiResult.Ok(value)
+        } else {
+            ApiResult.Failed(if (probe) Problem.PhotoPackMissing else Problem.ServerVersion)
+        }
     }
 
     companion object {
@@ -165,17 +184,41 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
 
 /**
  * What an answer's status means for the person using the app. DSM's web server answers for PhotoPack, so a 404 or a
- * redirect means the path is not PhotoPack's, 502 and 504 mean the package is not running, and 503 is PhotoPack saying
- * that it could not ask DSM about the login.
+ * redirect means the path is not PhotoPack's, 502 and 504 mean the package is not running, 503 is PhotoPack saying that
+ * it could not ask DSM about the login, and 403 is the web server turning a phone away that is not on the home network
+ * (`spk/package/nginx/photopack-dsm.conf`; a path that DSM does not know may be answered the same way, which the sentence
+ * for it says too). Only what nothing above stands for is [Problem.Unexpected].
+ *
+ * The [probe] (`/info`) needs no login and is only asked to find out whether PhotoPack is there: an answer to it that is
+ * not PhotoPack's own is DSM answering for a path it does not know, so it never means "session ended" or "unexpected".
  */
-internal fun problemForStatus(status: Int): Problem? = when (status) {
+internal fun problemForStatus(status: Int, probe: Boolean = false): Problem? = when (status) {
     in 200..299 -> null
-    401 -> Problem.SessionEnded
+    401 -> if (probe) Problem.PhotoPackMissing else Problem.SessionEnded
+    403 -> Problem.HomeNetworkOnly
     404, in 300..399 -> Problem.PhotoPackMissing
     502, 504 -> Problem.PhotoPackDown
-    503 -> Problem.LoginCheckFailed
+    503 -> if (probe) Problem.PhotoPackDown else Problem.LoginCheckFailed
     in 500..599 -> Problem.ServerFailed
-    else -> Problem.Unexpected
+    else -> if (probe) Problem.PhotoPackMissing else Problem.Unexpected
+}
+
+/** The version of the PhotoPack API that this app speaks: `api` in the answer of `/info` is "v1". */
+private const val SUPPORTED_API = 1
+
+private val ApiVersion = Regex("v([0-9]{1,6})")
+
+/**
+ * Whether the server speaks the API that this app speaks (`api` in the answer of `/info`). Null when it does; otherwise
+ * which of the two is the older, or [Problem.ServerVersion] when the version is not one that can be compared.
+ */
+internal fun problemForApi(api: String): Problem? {
+    val number = ApiVersion.matchEntire(api)?.groupValues?.get(1)?.toIntOrNull() ?: return Problem.ServerVersion
+    return when {
+        number > SUPPORTED_API -> Problem.ServerTooNew
+        number < SUPPORTED_API -> Problem.ServerTooOld
+        else -> null
+    }
 }
 
 private fun parseFolder(e: JsonElement): LibraryFolder? {
@@ -193,6 +236,8 @@ private fun parseFolder(e: JsonElement): LibraryFolder? {
             delete = rights?.get("delete").asBool() == true,
             share = rights?.get("share").asBool() == true,
         ),
+        // The server leaves it out when it is false.
+        reading = o["reading"].asBool() == true,
     )
 }
 

@@ -6,6 +6,7 @@ import io.github.vandmollevej.photopack.net.LibraryFolder
 import io.github.vandmollevej.photopack.net.Me
 import io.github.vandmollevej.photopack.net.PhotoPackApi
 import io.github.vandmollevej.photopack.net.Problem
+import io.github.vandmollevej.photopack.net.problemForApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,10 @@ enum class LibraryPhase {
     /** The first photos are here. [LibraryState.complete] says whether the rest has come. */
     Ready,
 
-    /** The server could not be asked, or answered with an error: [LibraryState.problem] says which. */
+    /**
+     * The library cannot be shown as it should: the server could not be asked, answered with an error, or is still
+     * reading a folder for the first time and so has only a part of the photos. [LibraryState.problem] says which.
+     */
     Failed,
 }
 
@@ -42,7 +46,9 @@ data class LibraryState(
  * does not keep the person waiting for the last page.
  *
  * Every failure ends in [LibraryPhase.Failed] with the reason, and never in an empty list: an app that cannot reach the
- * server must say so, not look like a library without photos.
+ * server must say so, not look like a library without photos. The same goes for a library that is not whole yet because
+ * PhotoPack is still reading a folder for the first time ([Problem.StillReading]): the photos that have come stay, and
+ * the sentence is said with them, with "Try again" as the way to load the list again.
  */
 class LibraryController(
     private val api: PhotoPackApi,
@@ -75,9 +81,9 @@ class LibraryController(
 
         when (val info = api.info()) {
             is ApiResult.Failed -> return fail(info.problem)
-            is ApiResult.Ok -> when {
-                info.value.name != "PhotoPack" -> return fail(Problem.PhotoPackMissing)
-                info.value.api != "v1" -> return fail(Problem.ServerVersion)
+            is ApiResult.Ok -> {
+                if (info.value.name != "PhotoPack") return fail(Problem.PhotoPackMissing)
+                problemForApi(info.value.api)?.let { return fail(it) }
             }
         }
         val me = when (val result = api.me()) {
@@ -111,6 +117,10 @@ class LibraryController(
             if (next != null && (next == cursor || ++pages >= MAX_PAGES)) return fail(Problem.ServerFailed)
             cursor = next
         } while (cursor != null)
+
+        // A folder that PhotoPack is still reading for the first time lists its photos as they are found, so what has come
+        // is not the whole library, and with nothing yet it is not "no photos". The photos that have come stay.
+        if (folders.any { it.reading }) return fail(Problem.StillReading)
 
         mutableState.update { it.copy(phase = LibraryPhase.Ready, complete = true, problem = null) }
     }
