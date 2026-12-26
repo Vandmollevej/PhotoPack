@@ -143,6 +143,7 @@ fun GeotagsScreen(services: AppServices, onBack: () -> Unit) {
                 startAt = pickerStart(state.period, state.open?.first.orEmpty()),
                 onDone = { period ->
                     controller.choosePeriod(period)
+                    selection = Selection() // what was marked may not be in the new list, and a change must only reach what is shown
                     pickingPeriod = false
                 },
                 onCancel = { pickingPeriod = false },
@@ -154,7 +155,10 @@ fun GeotagsScreen(services: AppServices, onBack: () -> Unit) {
                 selection = selection,
                 onSelectionChange = { selection = it },
                 onPickPeriod = { pickingPeriod = true },
-                onChoosePlace = controller::choosePlace,
+                onChoosePlace = { place ->
+                    controller.choosePlace(place)
+                    selection = Selection() // as with the period: only what is shown can be marked
+                },
                 onSetPlace = { picking = true },
                 onClear = {
                     controller.change(selection.ids.toList(), PlaceAction.Clear)
