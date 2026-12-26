@@ -27,17 +27,18 @@ const (
 	Failed State = "failed"
 )
 
-// Status tells how the last reading of a folder went. The administrator who sets PhotoPack up sees it: a folder that
-// cannot be read, or a first reading that takes long, would otherwise only show as photos that do not come.
+// Status tells how the last reading of a folder went, or how far the one that is running has come. The administrator
+// who sets PhotoPack up sees it: a folder that cannot be read, or a first reading that takes long, would otherwise only
+// show as photos that do not come.
 type Status struct {
 	FolderID   string
 	State      State
-	Items      int       // what the last finished reading found
+	Items      int       // what the reading has found so far, or all of it when it is done
 	Read       int       // of those, how many were new or changed, and so read from the file
 	Reused     int       // and how many were unchanged, and so not read again
 	Unreadable int       // sub-folders that could not be read, whose photos are missing
 	StartedAt  time.Time // when the reading that is running, or the last one, began
-	Seconds    float64   // how long the last reading took, finished or not
+	Seconds    float64   // how long the reading has taken so far, or took in all
 	Error      string    // why the last reading failed
 }
 
@@ -51,6 +52,9 @@ type Scanner struct {
 	status map[string]Status // how the last reading of each folder went
 	wg     sync.WaitGroup
 	logf   func(format string, args ...any)
+
+	opt        indexer.Options                  // how often a reading saves what it has found (the defaults do for the NAS)
+	afterBatch func(folderID string, saved int) // for tests: called after each batch has been saved
 }
 
 type job struct {
@@ -139,8 +143,8 @@ func (s *Scanner) update(folderID string, change func(*Status)) {
 	s.status[folderID] = st
 }
 
-// fail notes that a reading could not be done. What the last finished reading found stays as it was, because the
-// index stays as it was.
+// fail notes that a reading could not be done. The numbers say how far it came. Nothing is removed from the index, and
+// what the reading had saved before it failed stays in it.
 func (s *Scanner) fail(folderID string, started time.Time, why string) {
 	s.update(folderID, func(st *Status) {
 		st.State, st.StartedAt, st.Seconds, st.Error = Failed, started, time.Since(started).Seconds(), why
@@ -180,7 +184,10 @@ func (s *Scanner) scanOnce(folderID string) {
 		s.fail(folderID, started, "the folder is not known to the index: "+err.Error())
 		return
 	}
-	s.update(folderID, func(st *Status) { st.State, st.StartedAt, st.Error = Reading, started, "" })
+	s.update(folderID, func(st *Status) {
+		st.State, st.StartedAt, st.Error = Reading, started, ""
+		st.Items, st.Read, st.Reused, st.Unreadable, st.Seconds = 0, 0, 0, 0, 0 // the numbers are those of this reading
+	})
 
 	// What an earlier scan found is only trusted if it was made by this version of the scanner.
 	version := strconv.Itoa(indexer.Version)
@@ -189,37 +196,64 @@ func (s *Scanner) scanOnce(folderID string) {
 		known, _ = s.store.FolderPhotos(s.ctx, folderID)
 	}
 
-	report, err := indexer.ScanReport(s.ctx, folder.ID, folder.RootPath, known)
+	// What the reading finds is saved as it goes, a few items at a time, so that photos can be listed while a big folder
+	// is still being read. Only new and changed items are written: an unchanged folder costs no writes at all.
+	found, err := indexer.ScanStream(s.ctx, folder.ID, folder.RootPath, known, s.opt, func(batch []store.Photo, p indexer.Progress) error {
+		if err := s.store.SavePhotos(s.ctx, batch); err != nil {
+			return err
+		}
+		s.update(folderID, func(st *Status) {
+			st.Items, st.Read, st.Reused, st.Unreadable = p.Items, p.Read, p.Reused, p.Unreadable
+			st.Seconds = time.Since(started).Seconds()
+		})
+		if s.afterBatch != nil {
+			s.afterBatch(folderID, len(batch))
+		}
+		return nil
+	})
 	if err != nil {
-		s.logf("scan: %q could not be read, so the index is left as it was: %v", folder.Name, err)
-		s.fail(folderID, started, "the folder could not be read, so the index was left as it was: "+err.Error())
+		s.logf("scan: %q could not be read to the end, so nothing is removed from the index: %v", folder.Name, err)
+		s.fail(folderID, started, "the folder could not be read to the end, so nothing was removed from the index: "+err.Error())
 		return
 	}
-	items := report.Items
 	// A share that is not mounted, or a disk that sleeps, looks like an empty folder. The index of a folder that had
 	// photos is never emptied by one scan.
-	if len(items) == 0 {
+	if found.Items == 0 {
 		if n, err := s.store.CountPhotos(s.ctx, folder.ID); err != nil || n > 0 {
 			s.logf("scan: %q looks empty but the index holds photos from it, so the index is left as it was", folder.Name)
 			s.fail(folderID, started, "the folder looks empty but the index holds photos from it, so the index was left as it was")
 			return
 		}
 	}
-	if err := s.store.ReplaceFolderPhotos(s.ctx, folder.ID, items); err != nil {
-		s.logf("scan: %q could not be saved: %v", folder.Name, err)
-		s.fail(folderID, started, "the result could not be saved: "+err.Error())
-		return
+	// Files that are gone are removed now, when the whole folder has been read. If a sub-folder could not be read, what
+	// is in it is not known, so nothing is removed.
+	if found.Unreadable == 0 {
+		removed, err := s.store.RemoveOtherPhotos(s.ctx, folder.ID, found.IDs)
+		if err != nil {
+			s.logf("scan: %q could not be tidied: %v", folder.Name, err)
+			s.fail(folderID, started, "the items of files that are gone could not be removed: "+err.Error())
+			return
+		}
+		if removed > 0 {
+			s.logf("scan: %q: %d items of files that are gone were removed", folder.Name, removed)
+		}
+	} else {
+		s.logf("scan: %q has %d sub-folders that could not be read, so nothing is removed from the index", folder.Name, found.Unreadable)
 	}
 	if err := s.store.SetMeta(s.ctx, versionKey(folder.ID), version); err != nil {
 		s.logf("scan: could not note the version of %q: %v", folder.Name, err)
 	}
 	took := time.Since(started)
 	s.update(folderID, func(st *Status) {
-		st.State, st.Items, st.Read, st.Reused, st.Unreadable = Done, len(items), report.Read, report.Reused, report.Unreadable
+		st.State, st.Items, st.Read, st.Reused, st.Unreadable = Done, found.Items, found.Read, found.Reused, found.Unreadable
 		st.StartedAt, st.Seconds, st.Error = started, took.Seconds(), ""
 	})
-	if report.Unreadable > 0 {
-		s.logf("scan: %q has %d sub-folders that could not be read, so their photos are missing", folder.Name, report.Unreadable)
-	}
-	s.logf("scanned %q: %d items in %s", folder.Name, len(items), took.Round(time.Millisecond))
+	s.logf("scanned %q: %d items in %s", folder.Name, found.Items, took.Round(time.Millisecond))
+}
+
+// HasBeenRead says whether a reading of the folder has ever been finished. Until then the list of its photos is still
+// growing, because a reading saves what it finds as it goes.
+func HasBeenRead(ctx context.Context, st *store.Store, folderID string) (bool, error) {
+	v, err := st.Meta(ctx, versionKey(folderID))
+	return v != "", err
 }

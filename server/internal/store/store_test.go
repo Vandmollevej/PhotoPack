@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -187,5 +189,111 @@ func TestFolderPhotosAreFoundByPathAndMetaIsKept(t *testing.T) {
 		if got, _ := s.Meta(ctx, "index_version"); got != v {
 			t.Fatalf("wrote %q, read %q", v, got)
 		}
+	}
+}
+
+func TestSavePhotosAddsAndUpdatesButNeverRemoves(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	for _, f := range []Folder{{ID: "f1", Name: "A", RootPath: "/x/a"}, {ID: "f2", Name: "B", RootPath: "/x/b"}} {
+		if err := s.AddFolder(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SavePhotos(ctx, nil); err != nil {
+		t.Fatalf("nothing to save is fine: %v", err)
+	}
+	if err := s.SavePhotos(ctx, []Photo{photo("a", "f1", day(1), "photo"), photo("b", "f1", day(2), "photo"), photo("c", "f2", day(3), "photo")}); err != nil {
+		t.Fatal(err)
+	}
+	// Later, another batch: one item has changed and one is new. What was saved before does not go away.
+	changed := photo("b", "f1", day(5), "live")
+	changed.Width, changed.Height = 40, 30
+	if err := s.SavePhotos(ctx, []Photo{changed, photo("d", "f1", day(4), "photo")}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FolderPhotos(ctx, "f1")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("f1: %v %v", got, err)
+	}
+	if p := got["b.jpg"]; p.Media != "live" || p.Width != 40 || !p.TakenAt.Equal(day(5)) {
+		t.Fatalf("a changed item is updated: %+v", p)
+	}
+	if n, _ := s.CountPhotos(ctx, "f2"); n != 1 {
+		t.Fatalf("the other folder is not touched: %d", n)
+	}
+}
+
+func TestRemoveOtherPhotosRemovesTheFilesThatAreGoneAndNothingElse(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	for _, f := range []Folder{{ID: "f1", Name: "A", RootPath: "/x/a"}, {ID: "f2", Name: "B", RootPath: "/x/b"}} {
+		if err := s.AddFolder(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SavePhotos(ctx, []Photo{photo("a", "f1", day(1), "photo"), photo("b", "f1", day(2), "photo"), photo("c", "f1", day(3), "photo"), photo("d", "f2", day(4), "photo")}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := s.RemoveOtherPhotos(ctx, "f1", map[string]struct{}{"a": {}, "c": {}})
+	if err != nil || removed != 1 {
+		t.Fatalf("one file is gone: %d %v", removed, err)
+	}
+	got, _ := s.FolderPhotos(ctx, "f1")
+	if _, ok := got["b.jpg"]; ok || len(got) != 2 {
+		t.Fatalf("b is gone, a and c stay: %v", got)
+	}
+	if n, _ := s.CountPhotos(ctx, "f2"); n != 1 {
+		t.Fatalf("the other folder is not touched: %d", n)
+	}
+	// Saying that nothing is kept empties that folder, and only that folder.
+	if removed, err := s.RemoveOtherPhotos(ctx, "f1", nil); err != nil || removed != 2 {
+		t.Fatalf("everything of f1 goes: %d %v", removed, err)
+	}
+	if n, _ := s.CountPhotos(ctx, "f2"); n != 1 {
+		t.Fatalf("the other folder is still not touched: %d", n)
+	}
+}
+
+func TestListingWorksWhileAScanKeepsSaving(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	if err := s.AddFolder(ctx, Folder{ID: "f1", Name: "A", RootPath: "/x/a"}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	var readErr error
+	wg.Add(1)
+	go func() { // the one that lists photos, as the app does while the first reading goes on
+		defer wg.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if _, _, err := s.ListPhotos(ctx, Query{FolderIDs: []string{"f1"}, Limit: 50}); err != nil {
+				readErr = err
+				return
+			}
+		}
+	}()
+	for batch := 0; batch < 30; batch++ {
+		var items []Photo
+		for i := 0; i < 20; i++ {
+			items = append(items, photo(fmt.Sprintf("p%02d-%02d", batch, i), "f1", day(1+i%28), "photo"))
+		}
+		if err := s.SavePhotos(ctx, items); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(done)
+	wg.Wait()
+	if readErr != nil {
+		t.Fatalf("listing while saving: %v", readErr)
+	}
+	if n, _ := s.CountPhotos(ctx, "f1"); n != 600 {
+		t.Fatalf("all batches are in: %d", n)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -269,5 +270,124 @@ func TestScanReportCountsTheSubFoldersItCouldNotRead(t *testing.T) {
 	got, err := ScanReport(context.Background(), "f", root, nil)
 	if err != nil || len(got.Items) != 1 || got.Unreadable != 1 {
 		t.Fatalf("the photo next to the locked folder is found, and the locked folder is counted: %+v %v", got, err)
+	}
+}
+
+func TestScanStreamHandsOverWhatItFindsAFewAtATimeAndSaysHowFarItHasCome(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	mtime := time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		write(t, filepath.Join(root, fmt.Sprintf("p%d.jpg", i)), jpegBytes(t, 4, 4), mtime)
+	}
+	write(t, filepath.Join(root, "sub", "deep", "q.jpg"), jpegBytes(t, 4, 4), mtime)
+
+	var batches [][]store.Photo
+	var progress []Progress
+	found, err := ScanStream(context.Background(), "f", root, nil, Options{BatchSize: 2}, func(b []store.Photo, p Progress) error {
+		batches = append(batches, b)
+		progress = append(progress, p)
+		return nil
+	})
+	if err != nil || found.Items != 6 || found.Read != 6 || found.Reused != 0 || len(found.IDs) != 6 {
+		t.Fatalf("everything was found and read: %+v %v", found, err)
+	}
+	if len(batches) < 3 {
+		t.Fatalf("six new items in batches of two come in at least three batches, got %d", len(batches))
+	}
+	handedOver := map[string]bool{}
+	for i, b := range batches {
+		for _, p := range b {
+			if handedOver[p.ID] {
+				t.Fatalf("%s was handed over twice", p.RelPath)
+			}
+			handedOver[p.ID] = true
+			if _, ok := found.IDs[p.ID]; !ok {
+				t.Fatalf("%s is not among the ids that are on disk", p.RelPath)
+			}
+		}
+		if i > 0 && progress[i].Items < progress[i-1].Items {
+			t.Fatalf("progress must never go back: %+v", progress)
+		}
+	}
+	if len(handedOver) != 6 || progress[len(progress)-1].Items != 6 {
+		t.Fatalf("all six were handed over and the last progress says six: %d %+v", len(handedOver), progress[len(progress)-1])
+	}
+}
+
+func TestScanStreamHandsOverOnlyWhatIsNewOrChanged(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	mtime := time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC)
+	for _, n := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		write(t, filepath.Join(root, n), exiftest.JPEG(exiftest.Options{Date: "2024:05:06 07:08:09"}), mtime)
+	}
+	count := func(known map[string]store.Photo, all bool) (handed int, f Found) {
+		f, err := ScanStream(context.Background(), "f", root, known, Options{All: all}, func(b []store.Photo, _ Progress) error {
+			handed += len(b)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return handed, f
+	}
+	handed, first := count(nil, false)
+	if handed != 3 || first.Read != 3 {
+		t.Fatalf("the first scan hands over everything: %d %+v", handed, first)
+	}
+	all, _ := ScanWith(context.Background(), "f", root, nil)
+	known := map[string]store.Photo{}
+	for _, p := range all {
+		known[p.RelPath] = p
+	}
+
+	handed, again := count(known, false)
+	if handed != 0 || again.Items != 3 || again.Reused != 3 || again.Read != 0 || len(again.IDs) != 3 {
+		t.Fatalf("nothing changed, so nothing is handed over, but all three are on disk: %d %+v", handed, again)
+	}
+	if handed, _ := count(known, true); handed != 3 {
+		t.Fatalf("with All the unchanged items come too: %d", handed)
+	}
+
+	write(t, filepath.Join(root, "b.jpg"), exiftest.JPEG(exiftest.Options{Date: "2020:01:01 00:00:00"}), mtime.Add(time.Minute))
+	handed, third := count(known, false)
+	if handed != 1 || third.Read != 1 || third.Reused != 2 || len(third.IDs) != 3 {
+		t.Fatalf("one file changed: %d %+v", handed, third)
+	}
+}
+
+func TestScanStreamSaysHowFarItHasComeEvenWhenNothingIsNew(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	mtime := time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		write(t, filepath.Join(root, fmt.Sprintf("p%d.jpg", i)), jpegBytes(t, 4, 4), mtime)
+	}
+	all, _ := ScanWith(context.Background(), "f", root, nil)
+	known := map[string]store.Photo{}
+	for _, p := range all {
+		known[p.RelPath] = p
+	}
+	var calls int
+	var last Progress
+	// With a time of one nanosecond, every item is a reason to say how far the scan has come.
+	_, err := ScanStream(context.Background(), "f", root, known, Options{Every: time.Nanosecond}, func(b []store.Photo, p Progress) error {
+		if len(b) != 0 {
+			t.Fatalf("nothing is new, so the batches are empty: %d", len(b))
+		}
+		calls++
+		last = p
+		return nil
+	})
+	if err != nil || calls < 5 || last.Items != 5 || last.Reused != 5 {
+		t.Fatalf("progress was reported %d times, the last said %+v: %v", calls, last, err)
+	}
+}
+
+func TestScanStreamStopsAtOnceWhenTheCallerFails(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	write(t, filepath.Join(root, "a.jpg"), jpegBytes(t, 4, 4), time.Now())
+	disk := errors.New("disk full")
+	_, err := ScanStream(context.Background(), "f", root, nil, Options{}, func([]store.Photo, Progress) error { return disk })
+	if !errors.Is(err, disk) {
+		t.Fatalf("the error of the caller comes back: %v", err)
 	}
 }

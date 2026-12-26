@@ -10,10 +10,10 @@ import (
 	_ "image/gif"  // register the decoders that image.DecodeConfig needs
 	_ "image/jpeg" // register the decoders that image.DecodeConfig needs
 	_ "image/png"  // register the decoders that image.DecodeConfig needs
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -55,60 +55,135 @@ type Report struct {
 	Unreadable int // sub-folders that could not be read, so what is in them is missing from Items
 }
 
-// ScanReport is ScanWith that also says how much it had to read. A folder that the program may not list is an error,
-// and not an empty folder: on a Synology that means the package user has no read access to the shared folder.
+// ScanReport is ScanWith that also says how much it had to read, and that returns the items sorted by path. A folder
+// that the program may not list is an error, and not an empty folder: on a Synology that means the package user has
+// no read access to the shared folder.
 func ScanReport(ctx context.Context, folderID, root string, known map[string]store.Photo) (Report, error) {
-	if info, err := os.Stat(root); err != nil {
-		return Report{}, err
-	} else if !info.IsDir() {
-		return Report{}, errors.New("not a folder: " + root)
-	}
-	if err := pathsafe.CheckListable(root); err != nil {
-		return Report{}, err
-	}
-	var report Report
-	var paths []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if cerr := ctx.Err(); cerr != nil {
-			return cerr
-		}
-		if err != nil { // something unreadable: skip it and carry on
-			if d != nil && d.IsDir() {
-				report.Unreadable++
-				return fs.SkipDir
-			}
-			return nil
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p != root && skipDir(name) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || strings.HasPrefix(name, ".") { // also skips symlinks
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return nil
-		}
-		paths = append(paths, filepath.ToSlash(rel))
+	var items []store.Photo
+	found, err := ScanStream(ctx, folderID, root, known, Options{All: true}, func(batch []store.Photo, _ Progress) error {
+		items = append(items, batch...)
 		return nil
 	})
 	if err != nil {
 		return Report{}, err
 	}
+	sort.Slice(items, func(i, j int) bool { return items[i].RelPath < items[j].RelPath })
+	return Report{Items: items, Read: found.Read, Reused: found.Reused, Unreadable: found.Unreadable}, nil
+}
 
-	items := media.Group(paths)
-	out := make([]store.Photo, 0, len(items))
-	for i, it := range items {
-		if i%256 == 0 {
-			if err := ctx.Err(); err != nil {
-				return Report{}, err
+// Options tune how a streaming scan hands over what it finds.
+type Options struct {
+	BatchSize int           // how many items to hand over at a time (default 100)
+	Every     time.Duration // and how long to wait at most before handing over, or saying how far it has come (default 2 seconds)
+	All       bool          // hand over the unchanged items too, and not only the new and changed ones
+}
+
+// Progress is how far a scan has come.
+type Progress struct {
+	Items      int // items found so far
+	Read       int // of those, new or changed ones, which were read from the file
+	Reused     int // and unchanged ones, which were not read again
+	Unreadable int // sub-folders that could not be read
+}
+
+// Found is what a finished streaming scan leaves behind.
+type Found struct {
+	Progress                     // the totals
+	IDs      map[string]struct{} // the id of every item that is on disk, changed or not
+}
+
+// ScanStream reads root one folder at a time, its own files first and then its sub-folders in name order, and hands
+// over what it finds a little at a time: the new and changed items (all items with Options.All), together with how far
+// it has come. The caller can save each batch at once, and so list photos while a big folder is still being read. A
+// batch can be empty: that only says how far the scan has come.
+//
+// It does not read a file again when it has not changed (see ScanWith), and it never leaves root: hidden folders and
+// Synology's system folders are skipped, and links are neither followed nor indexed. It returns an error when the folder
+// itself cannot be read, when emit returns an error, or when ctx ends. An empty folder is not an error.
+func ScanStream(ctx context.Context, folderID, root string, known map[string]store.Photo, opt Options, emit func(batch []store.Photo, p Progress) error) (Found, error) {
+	if info, err := os.Stat(root); err != nil {
+		return Found{}, err
+	} else if !info.IsDir() {
+		return Found{}, errors.New("not a folder: " + root)
+	}
+	if err := pathsafe.CheckListable(root); err != nil {
+		return Found{}, err
+	}
+	if opt.BatchSize <= 0 {
+		opt.BatchSize = 100
+	}
+	if opt.Every <= 0 {
+		opt.Every = 2 * time.Second
+	}
+	s := &streamer{ctx: ctx, folderID: folderID, root: root, known: known, opt: opt, emit: emit, ids: map[string]struct{}{}, last: time.Now()}
+	if err := s.walk(""); err != nil {
+		return Found{}, err
+	}
+	if err := s.flush(); err != nil {
+		return Found{}, err
+	}
+	return Found{Progress: s.p, IDs: s.ids}, nil
+}
+
+type streamer struct {
+	ctx      context.Context
+	folderID string
+	root     string
+	known    map[string]store.Photo
+	opt      Options
+	emit     func([]store.Photo, Progress) error
+	p        Progress
+	ids      map[string]struct{}
+	batch    []store.Photo
+	last     time.Time // when something was last handed over
+	n        int       // items looked at, so the context is looked at now and then
+}
+
+// walk reads the folder rel (slash-separated, "" for the root): its own files first, then each sub-folder.
+func (s *streamer) walk(rel string) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(rel)))
+	if err != nil {
+		if rel == "" {
+			return err
+		}
+		s.p.Unreadable++ // something unreadable: skip it and carry on
+		return nil
+	}
+	var files, dirs []string
+	for _, e := range entries { // sorted by name
+		name := e.Name()
+		switch {
+		case e.IsDir():
+			if !skipDir(name) {
+				dirs = append(dirs, path.Join(rel, name))
+			}
+		case e.Type().IsRegular() && !strings.HasPrefix(name, "."): // a link is not a regular file, so it is skipped
+			files = append(files, path.Join(rel, name))
+		}
+	}
+	if err := s.items(media.Group(files)); err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if err := s.walk(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *streamer) items(items []media.Item) error {
+	for _, it := range items {
+		s.n++
+		if s.n%256 == 0 {
+			if err := s.ctx.Err(); err != nil {
+				return err
 			}
 		}
-		p := store.Photo{ID: id(folderID, primary(it)), FolderID: folderID, RelPath: primary(it)}
+		p := store.Photo{ID: id(s.folderID, primary(it)), FolderID: s.folderID, RelPath: primary(it)}
 		switch {
 		case it.Kind == media.Video:
 			p.Media = "video"
@@ -118,26 +193,43 @@ func ScanReport(ctx context.Context, folderID, root string, known map[string]sto
 		default:
 			p.Media = "photo"
 		}
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p.RelPath)))
+		info, err := os.Lstat(filepath.Join(s.root, filepath.FromSlash(p.RelPath)))
 		if err != nil {
 			continue
 		}
 		p.Size = info.Size()
 		p.ModTime = info.ModTime().UTC().Truncate(time.Second) // the index keeps whole seconds
 		p.TakenAt = p.ModTime
-		if k, ok := known[p.RelPath]; ok && k.Size == p.Size && k.ModTime.Equal(p.ModTime) && k.Media == p.Media && k.VideoPath == p.VideoPath {
+		s.ids[p.ID] = struct{}{}
+		s.p.Items++
+		if k, ok := s.known[p.RelPath]; ok && k.Size == p.Size && k.ModTime.Equal(p.ModTime) && k.Media == p.Media && k.VideoPath == p.VideoPath {
 			p.TakenAt, p.Width, p.Height = k.TakenAt, k.Width, k.Height
-			report.Reused++
+			s.p.Reused++
+			if s.opt.All {
+				s.batch = append(s.batch, p)
+			}
 		} else {
-			report.Read++
+			s.p.Read++
 			if p.Media != "video" {
-				readPhotoDetails(root, &p)
+				readPhotoDetails(s.root, &p)
+			}
+			s.batch = append(s.batch, p)
+		}
+		if len(s.batch) >= s.opt.BatchSize || time.Since(s.last) >= s.opt.Every {
+			if err := s.flush(); err != nil {
+				return err
 			}
 		}
-		out = append(out, p)
 	}
-	report.Items = out
-	return report, nil
+	return nil
+}
+
+// flush hands over what is waiting, and how far the scan has come.
+func (s *streamer) flush() error {
+	batch := s.batch
+	s.batch = nil
+	s.last = time.Now()
+	return s.emit(batch, s.p)
 }
 
 func primary(it media.Item) string {
