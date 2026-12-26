@@ -27,6 +27,7 @@ import (
 	"github.com/Vandmollevej/PhotoPack/server/internal/pathsafe"
 	"github.com/Vandmollevej/PhotoPack/server/internal/shares"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
+	"github.com/Vandmollevej/PhotoPack/server/web"
 )
 
 //go:embed sharepage.css
@@ -77,6 +78,12 @@ func (s *Server) publicShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /s/{token}/unlock", s.public(s.unlockShare))
 	mux.HandleFunc("GET /s/{token}/items/{photo}/thumb", s.public(s.publicThumbnail))
 	mux.HandleFunc("GET /s/{token}/items/{photo}/file", s.public(s.publicFile))
+	// The logo is public. It lies under /s/, so it comes along when only the share pages are opened.
+	for _, name := range []string{"logo.png", "favicon.ico", "apple-touch-icon.png"} {
+		mux.HandleFunc("GET /s/{token}/"+name, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFileFS(w, r, web.Static, "static/"+name)
+		})
+	}
 	mux.HandleFunc("GET /s/{token}/download", s.public(s.publicDownloadAll))
 }
 
