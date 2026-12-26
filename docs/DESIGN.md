@@ -22,11 +22,9 @@ Checked on 2026-12-25 against the Mailpack logo itself (1254 x 1254 pixels, meas
 
 The first version of the shell uses simple placeholders. Replace them when the owner decides.
 
-- Footer buttons: round (pill) buttons, 96 dp wide and 44 dp high, 12 dp apart, 16 dp from the screen edge. Selected: blue with cream text. Not selected: cream with an edge-coloured border and brown text.
-- Camera button: a round 64 dp button, blue with a cream ring, at the bottom right.
-- Burger button: a round 44 dp button with three brown bars, above the footer buttons.
-- Menu window: opens from the right side, leaves a strip on the left (the width of the footer buttons) so the buttons stay visible. Settings has a fixed blue round placeholder at the bottom right of the window.
-- No icon sets yet: the shapes above are drawn with plain boxes. SF Symbols (iPhone) and Material Symbols (Android) will be used as marked placeholders when icons are needed.
+- Footer buttons (Photos, Albums, Delte) and the burger button: round buttons, all 44 dp, with only an icon in the middle (Material Symbols, 24 dp) and nothing written on them. 12 dp apart, 16 dp from the screen edge, the burger button on top. Selected: blue with a cream icon. Not selected: cream with an edge-coloured ring and a brown icon. The name of each is only for screen readers (VoiceOver, TalkBack). Icons: `menu` (burger), `photo_library` (Photos), `photo_album` (Albums), `group` (Delte).
+- Camera button: a round 64 dp button, blue, with the cream Material Symbols `photo_camera` (28 dp, the size of the ring it replaces), at the bottom right.
+- Burger menu: a box in the middle of the screen, inside the safe area (clear of the status bar and the home indicator), cream with a 1 dp edge-coloured border and square corners, 24 dp padding. It holds the six items as round 44 dp icon buttons (ring, brown icon), 12 dp apart, two in each of three rows, with nothing written on them: Sharing (`share`), Shared items (`folder_shared`), Geotags (`location_on`), People (`person`), Face training (`face`) and Log out (`logout`). A touch anywhere outside the box, the footer included, closes it, and so does choosing an item. Nothing is dimmed behind it, because no colour or transparency for that has been given. Settings has no place in the box until it exists.
 - Screens opened from the burger menu (Sharing, Shared items, Geotags, People, Face training): empty until each is built. Each covers the whole app and shows only a back button and its title, side by side at the top, inside the safe area (clear of the status bar and the home indicator), on cream. The back button is a round 44 dp button like the burger button: an edge-coloured ring with the brown Material Symbols arrow. The title is plain brown text. No bar colour, line or shadow.
 - App identifier `io.github.vandmollevej.photopack` is a placeholder (see `OPEN-DECISIONS.md`).
 
@@ -44,7 +42,7 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - Plain text fields and one button of the platform, in the four colours. No logo, picture or other element until the owner decides.
 - Under the fields, the box "Remember me on this device" (ticked to begin with) is the platform's own checkbox (Material), with the label in the same brown text as the other lines. Ticked it is blue with a cream tick; not ticked it has the edge-coloured frame that an unselected footer button has. It has no colour, size or shape of its own, and it looks the same when it is disabled while the app connects, as the fields do.
 - Messages are one plain sentence per case, with no error numbers (a wrong password, a blocked address, a code that is required or wrong, two-step verification that DSM demands but the user has not set up, a server that cannot be found).
-- Log out is a plain text line at the end of the list in the menu window, as a placeholder until Settings exists.
+- Log out is the last of the six round icon buttons in the burger menu box (the `logout` symbol), as a placeholder until Settings exists.
 - The login uses the platform's standard text fields with the four colours (a blue frame when a field is in use, the edge colour otherwise, brown text) and one pill-shaped button like the footer buttons. Messages are brown text and nothing else: there is no red.
 
 ## Photos from the server placeholders

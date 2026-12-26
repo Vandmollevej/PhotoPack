@@ -30,7 +30,7 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 | Milestone | State |
 |-----------|-------|
 | Gradle project, Android app, XcodeGen project, CI for both | Done. CI builds the Android debug app, the iPhone simulator app and an unsigned iPhone archive, and checks the archive (iPhone only, texts included, icon, the 120 Hz key, export compliance). Never run on a phone, see `DEVICE-TEST-PLAN.md` |
-| Shell: three footer buttons, camera button, burger button and menu window | Done as placeholders, see `DESIGN.md` |
+| Shell: three round footer buttons, camera button and burger button, all with Material Symbols icons; the burger menu (a box in the middle with six icon buttons, closing on a touch outside) and the five empty screens it opens | Done as placeholders, see `DESIGN.md`. Five of the six menu items open screens that are still empty (only Log out does something) |
 | Theme with the four Mailpack colours | Done, with a test |
 | View modes, selection and timeline logic | Done, with tests, used by the photo overview |
 | Photo overview with the four views and marking | Done, compiles in CI, not run on a phone. It shows the photos and thumbnails from the server |

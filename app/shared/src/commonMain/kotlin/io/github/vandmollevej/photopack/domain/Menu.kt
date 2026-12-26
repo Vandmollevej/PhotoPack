@@ -32,3 +32,21 @@ class MenuActions(private val onOpen: (Route) -> Unit, private val onLogOut: () 
         if (route == null) onLogOut() else onOpen(route)
     }
 }
+
+/**
+ * Whether the box of the burger menu is open (requirement R65). The burger button opens it, a touch anywhere outside the
+ * box closes it, and choosing an item closes it and does what the item does.
+ */
+data class MenuState(val isOpen: Boolean = false) {
+    /** The burger button: opens a closed box and closes an open one. */
+    fun toggled(): MenuState = copy(isOpen = !isOpen)
+
+    /** A touch outside the box. A box that is already closed stays closed. */
+    fun dismissed(): MenuState = copy(isOpen = false)
+
+    /** An item was chosen in the box: [actions] does what the item does, and the box closes. */
+    fun choose(item: MenuItem, actions: MenuActions): MenuState {
+        actions.choose(item)
+        return dismissed()
+    }
+}

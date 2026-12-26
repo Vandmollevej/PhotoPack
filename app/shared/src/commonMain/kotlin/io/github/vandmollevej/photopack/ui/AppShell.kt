@@ -6,15 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.vandmollevej.photopack.domain.MenuActions
-import io.github.vandmollevej.photopack.domain.MenuItem
+import io.github.vandmollevej.photopack.domain.MenuState
 import io.github.vandmollevej.photopack.domain.Route
 import io.github.vandmollevej.photopack.domain.Selection
 import io.github.vandmollevej.photopack.domain.ViewMode
@@ -47,13 +47,6 @@ import io.github.vandmollevej.photopack.resources.library_loading
 import io.github.vandmollevej.photopack.resources.library_no_folders
 import io.github.vandmollevej.photopack.resources.library_retry
 import io.github.vandmollevej.photopack.resources.menu
-import io.github.vandmollevej.photopack.resources.menu_face_training
-import io.github.vandmollevej.photopack.resources.menu_geotags
-import io.github.vandmollevej.photopack.resources.menu_log_out
-import io.github.vandmollevej.photopack.resources.menu_people
-import io.github.vandmollevej.photopack.resources.menu_settings
-import io.github.vandmollevej.photopack.resources.menu_shared_items
-import io.github.vandmollevej.photopack.resources.menu_sharing
 import io.github.vandmollevej.photopack.resources.plus
 import io.github.vandmollevej.photopack.resources.tab_albums
 import io.github.vandmollevej.photopack.resources.tab_photos
@@ -68,29 +61,28 @@ import org.jetbrains.compose.resources.stringResource
 
 // UNSPECIFIED: no sizes have been given yet. These are simple placeholders (see docs/DESIGN.md).
 private val ButtonWidth = 96.dp
-private val ButtonHeight = 44.dp
-private val FooterStrip = ButtonWidth + EdgePadding * 2
 private val FooterHeight = 280.dp
 
-/** The three footer buttons, from top to bottom: Photos, Albums, Delte. */
-private enum class Tab(val title: StringResource) {
-    Photos(Res.string.tab_photos),
-    Albums(Res.string.tab_albums),
-    Shared(Res.string.tab_shared),
+/** The three footer buttons, from top to bottom: Photos, Albums, Delte. Each is a round button with only its icon. */
+private enum class Tab(val title: StringResource, val icon: ImageVector) {
+    Photos(Res.string.tab_photos, Symbols.PhotoLibrary),
+    Albums(Res.string.tab_albums, Symbols.PhotoAlbum),
+    Shared(Res.string.tab_shared, Symbols.Group),
 }
 
 /**
- * The shell of the app: three round buttons stacked at the bottom left, a round camera button at the bottom right,
- * a burger button above the stack that opens a window from the right side (the window stops short of the left side
- * so the buttons stay visible), and a plus above the buttons while photos are marked (requirements R38, R44, R65).
- * An item of the burger menu either logs out or opens its own screen ([Route]), which covers the whole app and has a way back.
+ * The shell of the app: a burger button and three round icon buttons stacked at the bottom left, a round camera button at
+ * the bottom right, and a plus above the buttons while photos are marked (requirements R38, R44, R65). The burger button
+ * opens the menu: a box in the middle of the screen with six round icon buttons ([MenuOverlay]), which closes on a touch
+ * outside it. An item of the menu either logs out or opens its own screen ([Route]), which covers the whole app and has a
+ * way back.
  */
 @Composable
 fun AppShell(services: AppServices, onLogout: () -> Unit = {}) {
     val library = services.library
     val thumbnails = services.thumbnails
     var selected by remember { mutableStateOf(Tab.Photos) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuState by remember { mutableStateOf(MenuState()) }
     var route by remember { mutableStateOf<Route?>(null) }
     var mode by remember { mutableStateOf(ViewMode.Squares) }
     var selection by remember { mutableStateOf(Selection()) }
@@ -123,27 +115,33 @@ fun AppShell(services: AppServices, onLogout: () -> Unit = {}) {
             }
         }
 
-        if (menuOpen) {
-            MenuWindow(Modifier.align(Alignment.CenterEnd)) { item ->
-                menuOpen = false
-                actions.choose(item)
-            }
-        }
-
         Column(
             Modifier.align(Alignment.BottomStart).padding(EdgePadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BurgerButton(onClick = { menuOpen = !menuOpen })
+            CircleButton(Symbols.Menu, stringResource(Res.string.menu), onClick = { menuState = menuState.toggled() })
             if (selection.isSelecting) {
                 PlusButton()
             }
             Tab.entries.forEach { tab ->
-                TabButton(tab = tab, selected = tab == selected, onClick = { selected = tab })
+                CircleButton(
+                    icon = tab.icon,
+                    label = stringResource(tab.title),
+                    onClick = { selected = tab },
+                    selected = tab == selected,
+                )
             }
         }
 
         CameraButton(Modifier.align(Alignment.BottomEnd).padding(EdgePadding), onClick = {})
+
+        // Above the footer and the camera button, so that a touch anywhere outside the box only closes the menu.
+        if (menuState.isOpen) {
+            MenuOverlay(
+                onDismiss = { menuState = menuState.dismissed() },
+                onChoose = { item -> menuState = menuState.choose(item, actions) },
+            )
+        }
 
         // Last, so that it covers everything, the footer included.
         route?.let { RouteScreen(it, services, onBack = { route = null }) }
@@ -210,53 +208,19 @@ private fun ViewModeButton(mode: ViewMode, onClick: () -> Unit, modifier: Modifi
     }
 }
 
-/** A bare plus without a background, as wide and high as a footer button. It has no action yet. */
+/** A bare plus without a background, as big as a round footer button. It has no action yet. */
 @Composable
 private fun PlusButton() {
     val label = stringResource(Res.string.plus)
     Box(
-        Modifier.width(ButtonWidth).height(ButtonHeight).semantics { contentDescription = label },
+        Modifier.size(CircleSize).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Text("+", color = PhotoPackColors.RoyalBlue, fontSize = 32.sp)
     }
 }
 
-@Composable
-private fun TabButton(tab: Tab, selected: Boolean, onClick: () -> Unit) {
-    val shape = CircleShape
-    val base = Modifier.width(ButtonWidth).height(ButtonHeight).clip(shape)
-    val look = if (selected) {
-        base.background(PhotoPackColors.RoyalBlue)
-    } else {
-        base.background(PhotoPackColors.Cream).border(1.dp, PhotoPackColors.Edge, shape)
-    }
-    Box(look.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(
-            stringResource(tab.title),
-            color = if (selected) PhotoPackColors.Cream else PhotoPackColors.Brown,
-        )
-    }
-}
-
-@Composable
-private fun BurgerButton(onClick: () -> Unit) {
-    val label = stringResource(Res.string.menu)
-    Box(
-        Modifier
-            .size(ButtonHeight)
-            .clip(CircleShape)
-            .border(1.dp, PhotoPackColors.Edge, CircleShape)
-            .semantics { contentDescription = label }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(3) { Box(Modifier.width(20.dp).height(2.dp).background(PhotoPackColors.Brown)) }
-        }
-    }
-}
-
+/** The camera button (requirement R25): a plain blue circle with the Material Symbols camera in cream, nothing else. */
 @Composable
 private fun CameraButton(modifier: Modifier, onClick: () -> Unit) {
     val label = stringResource(Res.string.camera)
@@ -266,55 +230,14 @@ private fun CameraButton(modifier: Modifier, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(PhotoPackColors.RoyalBlue)
             .semantics { contentDescription = label }
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(28.dp).border(3.dp, PhotoPackColors.Cream, CircleShape))
-    }
-}
-
-@Composable
-private fun MenuWindow(modifier: Modifier, onChoose: (MenuItem) -> Unit) {
-    Box(
-        modifier
-            .fillMaxSize()
-            .padding(start = FooterStrip)
-            .background(PhotoPackColors.Cream)
-            .border(1.dp, PhotoPackColors.Edge),
-    ) {
-        Column(
-            Modifier.fillMaxHeight().fillMaxWidth().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            // Placeholder until Settings exists (docs/DESIGN.md): plain lines, and Log out is the last of them.
-            MenuItem.entries.forEach { item ->
-                Text(
-                    stringResource(item.title()),
-                    color = PhotoPackColors.Brown,
-                    modifier = Modifier.clickable(role = Role.Button) { onChoose(item) },
-                )
-            }
-        }
-        // Settings has a fixed icon at the bottom right of the window (R65).
-        val settings = stringResource(Res.string.menu_settings)
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(24.dp)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(PhotoPackColors.RoyalBlue)
-                .semantics { contentDescription = settings },
+        Icon(
+            imageVector = Symbols.PhotoCamera,
+            contentDescription = null,
+            tint = PhotoPackColors.Cream,
+            modifier = Modifier.size(28.dp),
         )
     }
-}
-
-/** The words of a menu item. */
-private fun MenuItem.title(): StringResource = when (this) {
-    MenuItem.Sharing -> Res.string.menu_sharing
-    MenuItem.SharedItems -> Res.string.menu_shared_items
-    MenuItem.Geotags -> Res.string.menu_geotags
-    MenuItem.People -> Res.string.menu_people
-    MenuItem.FaceTraining -> Res.string.menu_face_training
-    MenuItem.LogOut -> Res.string.menu_log_out
 }
