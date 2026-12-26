@@ -44,4 +44,4 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 
 ## Not started
 
-Face recognition, bulk renaming with log and rollback, geotag tools, widgets. The full list of requirements is kept by the owner; the decisions made without asking are in `OPEN-DECISIONS.md`.
+Face recognition, bulk renaming with log and rollback, writing a place into the photo files (not wanted until the owner says so), adding the photos of a place to a folder, widgets. The full list of requirements is kept by the owner; the decisions made without asking are in `OPEN-DECISIONS.md`.
