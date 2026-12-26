@@ -1,6 +1,6 @@
 # Status
 
-What exists, what is checked, and what is next. Updated 2026-12-26. Nothing has been installed on a real NAS or run on a real phone yet.
+What exists, what is checked, and what is next. Updated 2026-12-26. The server package has been installed and tried on a real NAS (DSM 7.4, home network only, 2026-12-26), see `NAS-TEST-PLAN.md`. The app has been on a real iPhone only as far as the login (TestFlight build 3 on 2026-12-26: the login worked against DSM).
 
 ## Server (`server/`, `spk/`)
 
@@ -17,9 +17,11 @@ What exists, what is checked, and what is next. Updated 2026-12-26. Nothing has 
 | `GET /api/v1/photos/{id}/thumbnail`, `/original` (with ranges) and `/live`, checked against the same rights, with kept thumbnails | Done and tested, including a guest asking for the private folder |
 | HEIC and video thumbnails | Not started (need a HEIC decoder and ffmpeg) |
 | Attach a folder through the API (administrators only), choose a folder, and read the folders in the background (when attached, on request and every 15 minutes, with unchanged files skipped) | Done, with tests, including that an administrator sees no photos without a grant from DSM |
+| How the reading of each folder went (`GET /api/v1/admin/scans`, administrators only), and a folder that PhotoPack may not read is refused with what to do in DSM | Done, with tests. Tried on the real NAS: the first reading of 54,431 photos and videos took about 33 minutes (spinning disks), and nothing showed in the list until it was done. Later readings took 11 to 14 seconds and read no file again |
 | Upload | Next |
-| DSM login check (`authenticate.cgi` with the session of the app), `/api/v1/me`, and the rights from DSM (File Station asked with the user's own session), failing closed | Done and tested against made-up answers from DSM, including the private folder, a DSM that is down and an administrator without a grant. Not tried on a real DSM 7.4, see `NAS-TEST-PLAN.md` |
-| HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself, and which only the home network may reach) | The nginx file, with the limit to private addresses, is tested with a real nginx in CI. Not tried on a real DSM, see `NAS-TEST-PLAN.md` |
+| DSM login check (`authenticate.cgi` with the session of the app), `/api/v1/me`, and the rights from DSM (File Station asked with the user's own session), failing closed | Done and tested against made-up answers from DSM, including the private folder, a DSM that is down and an administrator without a grant. Tried on the real NAS (DSM 7.4, home network, the owner's session): `/me` and the rights check work. Other users, a hidden folder and the failure cases were not tried, see `NAS-TEST-PLAN.md` |
+| HTTPS through DSM's own web server (`/photopack/` handed to the server, which now listens only on the NAS itself, and which only the home network may reach) | Works on the real NAS, on DSM's HTTPS and HTTP ports, with DSM's own certificate. The limit to private addresses is tested with a real nginx in CI, and a request from the home network gets in on the NAS. That a request from another address is refused was not tried on the NAS (it would take a connection from outside) |
+| Next for the server | The first reading should save what it finds as it goes and say how far it has come, so photos show while it runs. Thumbnails take about a second each the first time (12 MP JPEG), so they should be made ahead of time |
 | Recycle bin, sharing, Public folder | Not started |
 
 ## Mobile app (`app/`)
