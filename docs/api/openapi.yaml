@@ -833,6 +833,36 @@ paths:
                   next_cursor: { type: string }
         "404":
           $ref: "#/components/responses/NotFound"
+  /people/{personId}/faces:
+    get:
+      tags: [people]
+      summary: The faces of a person that the user may see (to take a wrong one out)
+      description: The confirmed faces and the clearest come first. Only faces in photos of folders that the user may read.
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of faces
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, photo_id, confirmed]
+                      properties:
+                        id: { type: string }
+                        photo_id: { type: string }
+                        confirmed: { type: boolean }
+                  next_cursor: { type: string }
+        "404":
+          $ref: "#/components/responses/NotFound"
   /people/training/next:
     get:
       tags: [people]

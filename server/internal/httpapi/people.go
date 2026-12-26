@@ -25,6 +25,7 @@ func (s *Server) peopleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/people/training/next", s.withPeople(s.trainingNext))
 	mux.HandleFunc("GET /api/v1/people/{id}", s.withPeople(s.personOne))
 	mux.HandleFunc("GET /api/v1/people/{id}/photos", s.withPeople(s.personPhotos))
+	mux.HandleFunc("GET /api/v1/people/{id}/faces", s.withPeople(s.personFaces))
 	mux.HandleFunc("POST /api/v1/people/{id}/name", s.withPeople(s.personName))
 	mux.HandleFunc("POST /api/v1/people/{id}/merge", s.withPeople(s.personMerge))
 	mux.HandleFunc("POST /api/v1/people/{id}/reject", s.withPeople(s.personReject))
@@ -191,6 +192,44 @@ func (s *Server) personPhotos(w http.ResponseWriter, r *http.Request, _ access.U
 	if next != "" {
 		resp["next_cursor"] = next
 	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// personFaces lists the faces of a person that the user may see, so that a wrong one can be taken out.
+func (s *Server) personFaces(w http.ResponseWriter, r *http.Request, _ access.User, readable []string) {
+	limit, ok := intParam(w, r, "limit", 100, 1, 500)
+	if !ok {
+		return
+	}
+	offset := 0
+	if c := r.URL.Query().Get("cursor"); c != "" {
+		n, err := strconv.Atoi(c)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "bad cursor")
+			return
+		}
+		offset = n
+	}
+	faces, err := s.deps.People.PersonFaces(r.Context(), readable, r.PathValue("id"), offset, limit+1)
+	if err != nil {
+		peopleError(w, err)
+		return
+	}
+	type faceJSON struct {
+		ID        string `json:"id"`
+		PhotoID   string `json:"photo_id"`
+		Confirmed bool   `json:"confirmed"`
+	}
+	resp := map[string]any{}
+	if len(faces) > limit {
+		faces = faces[:limit]
+		resp["next_cursor"] = strconv.Itoa(offset + limit)
+	}
+	out := make([]faceJSON, len(faces))
+	for i, f := range faces {
+		out[i] = faceJSON{ID: f.ID, PhotoID: f.PhotoID, Confirmed: f.Confirmed}
+	}
+	resp["items"] = out
 	writeJSON(w, http.StatusOK, resp)
 }
 

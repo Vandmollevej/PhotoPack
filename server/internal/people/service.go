@@ -534,6 +534,45 @@ func (s *Service) PersonPhotos(ctx context.Context, readable []string, id, curso
 	return out, next, nil
 }
 
+// FaceRef is one face of a person, as the user sees it.
+type FaceRef struct {
+	ID        string
+	PhotoID   string
+	Confirmed bool // a user has said that the face is this person
+}
+
+// PersonFaces lists the faces of a person that the user may see, the confirmed and the clearest first, a page at a time
+// (limit at most 500). It is for taking a wrong face out of a person.
+func (s *Service) PersonFaces(ctx context.Context, readable []string, id string, offset, limit int) ([]FaceRef, error) {
+	if _, err := s.Person(ctx, readable, id); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 501 { // 500 for the caller, and one more to see whether there is a next page
+		limit = 100
+	}
+	in, args := inList(readable)
+	args = append([]any{id}, args...)
+	args = append(args, limit, max(0, offset))
+	rows, err := s.db.db.QueryContext(ctx, `
+SELECT id, photo_id, state FROM faces WHERE person_id = ? AND folder_id IN `+in+` AND state != '`+StateIgnored+`'
+ORDER BY (state = '`+StateConfirmed+`') DESC, score * MIN(size_px, 400.0) DESC, id LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FaceRef
+	for rows.Next() {
+		var f FaceRef
+		var state string
+		if err := rows.Scan(&f.ID, &f.PhotoID, &state); err != nil {
+			return nil, err
+		}
+		f.Confirmed = state == StateConfirmed
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 func inReadable(readable []string, folderID string) bool {
 	for _, id := range readable {
 		if id == folderID {
