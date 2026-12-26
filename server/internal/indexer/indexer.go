@@ -25,7 +25,10 @@ import (
 
 // Version changes whenever the scanner starts to read more, or something different, from the files. An index
 // that was made with another version is read again in full, instead of trusting what it holds.
-const Version = 1
+//
+//	1  the date and the orientation of JPEG files
+//	2  the position (GPS) of JPEG, HEIC and TIFF files, and the date and orientation of HEIC and TIFF files too
+const Version = 2
 
 // Scan walks root and returns the photos in it, grouped so a Live Photo is one item.
 // Hidden folders and Synology's system folders (@eaDir, #recycle and so on) are skipped, and symlinks are
@@ -248,7 +251,12 @@ func skipDir(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") || strings.HasPrefix(name, "#")
 }
 
-// readPhotoDetails fills in the size of the picture and the moment it was taken, when the file tells.
+// exifExt are the kinds of file whose EXIF data is read (see package exif).
+var exifExt = map[string]bool{
+	".jpg": true, ".jpeg": true, ".heic": true, ".heif": true, ".tif": true, ".tiff": true, ".dng": true,
+}
+
+// readPhotoDetails fills in the size of the picture, the moment it was taken and where, when the file tells.
 func readPhotoDetails(root string, p *store.Photo) {
 	f, err := pathsafe.Open(root, p.RelPath)
 	if err != nil {
@@ -259,11 +267,14 @@ func readPhotoDetails(root string, p *store.Photo) {
 		p.Width, p.Height = cfg.Width, cfg.Height
 	}
 	ext := strings.ToLower(path.Ext(p.RelPath))
-	if ext == ".jpg" || ext == ".jpeg" {
+	if exifExt[ext] {
 		if info, err := f.Stat(); err == nil {
 			if x, ok := exif.Read(f, info.Size()); ok {
 				if !x.TakenAt.IsZero() {
 					p.TakenAt = x.TakenAt
+				}
+				if x.HasPosition {
+					p.HasPosition, p.Latitude, p.Longitude = true, x.Latitude, x.Longitude
 				}
 				// A picture that is stored on its side is shown upright, so its width and height swap.
 				if x.Orientation >= 5 {

@@ -1,5 +1,6 @@
-// Package exif reads the few EXIF fields PhotoPack needs from a JPEG file: when the picture was taken
-// and how it is turned.
+// Package exif reads the few EXIF fields PhotoPack needs from a picture: when it was taken, how it is turned and where
+// it was taken. It reads JPEG files, HEIC files (and the other files in the same container format, HEIF and AVIF) and
+// TIFF-based files (TIFF and DNG), and never writes.
 package exif
 
 import (
@@ -16,9 +17,16 @@ type Info struct {
 	TakenAt time.Time
 	// Orientation is 1 to 8 as in the EXIF standard (1 is upright). It is 1 when the file does not say.
 	Orientation int
+	// HasPosition is true when the file says where the picture was taken (the GPS block of the EXIF data). A camera
+	// that had no fix writes a block with no position, or with the position 0, 0: that is not a position.
+	HasPosition bool
+	// Latitude and Longitude are in degrees: north and east are positive, south and west negative. They are only
+	// meaningful when HasPosition is true.
+	Latitude, Longitude float64
 }
 
-// Read reads Info from a JPEG file. The bool is false when the file is not a JPEG or has no EXIF block.
+// Read reads Info from a picture. The bool is false when the file is not a kind of file that is read, or has no EXIF
+// block.
 func Read(r io.ReaderAt, size int64) (Info, bool) {
 	info := Info{Orientation: 1}
 	block, ok := findTIFF(r, size)
@@ -29,12 +37,38 @@ func Read(r io.ReaderAt, size int64) (Info, bool) {
 	return info, true
 }
 
-// findTIFF returns the TIFF data inside the EXIF segment of a JPEG.
+// tiffFileLimit is how much of a TIFF-based file is read: the directories that matter are near its start, and a raw
+// file can be tens of megabytes.
+const tiffFileLimit = 1 << 20
+
+// findTIFF returns the TIFF data that holds the EXIF fields of a file, whatever the kind of file.
 func findTIFF(r io.ReaderAt, size int64) ([]byte, bool) {
-	var soi [2]byte
-	if _, err := r.ReadAt(soi[:], 0); err != nil || soi[0] != 0xFF || soi[1] != 0xD8 {
-		return nil, false
+	var head [12]byte
+	n, _ := r.ReadAt(head[:], 0)
+	switch {
+	case n >= 2 && head[0] == 0xFF && head[1] == 0xD8:
+		return jpegTIFF(r, size)
+	case n >= 8 && isTIFFHeader(head[:4]):
+		// A TIFF file is TIFF data from its first byte, so the offsets inside it are offsets in the file.
+		length := min(size, tiffFileLimit)
+		buf := make([]byte, length)
+		if _, err := io.ReadFull(io.NewSectionReader(r, 0, length), buf); err != nil {
+			return nil, false
+		}
+		return buf, true
+	case n >= 12 && string(head[4:8]) == "ftyp":
+		return bmffTIFF(r, size)
 	}
+	return nil, false
+}
+
+// isTIFFHeader tells whether b starts with the byte order mark and the number 42 that begin TIFF data.
+func isTIFFHeader(b []byte) bool {
+	return len(b) >= 4 && (string(b[:4]) == "II*\x00" || string(b[:4]) == "MM\x00*")
+}
+
+// jpegTIFF returns the TIFF data inside the EXIF segment of a JPEG.
+func jpegTIFF(r io.ReaderAt, size int64) ([]byte, bool) {
 	off := int64(2)
 	for off+4 <= size {
 		var hdr [4]byte
@@ -146,6 +180,10 @@ func parseTIFF(b []byte, info *Info) {
 			}
 		case 0x8769: // pointer to the EXIF sub-IFD
 			exifIFD = readIFD(b, bo, ifd0[i].long(bo))
+		case 0x8825: // pointer to the GPS sub-IFD
+			if lat, lon, ok := position(b, bo, readIFD(b, bo, ifd0[i].long(bo))); ok {
+				info.HasPosition, info.Latitude, info.Longitude = true, lat, lon
+			}
 		case 0x0132: // DateTime (when the file was last changed)
 			fileTime = &ifd0[i]
 		}
