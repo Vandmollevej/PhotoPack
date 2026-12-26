@@ -42,6 +42,7 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 | Login with a QuickConnect ID or an address, a DSM user name and password, and the code of two-step verification | Built and tested against fakes (made-up DSM and QuickConnect answers). Not tried against a real DSM or on a phone |
 | The PhotoPack API in the app: reads who is logged in, the folders and the photos (in pages, shown as they arrive) and the thumbnails (a few at a time, kept up to a size limit), says plainly when the server cannot be reached, and logs in again by itself when DSM has ended the login | Built and tested against fakes (made-up server answers). Not tried against a real server or on a phone |
 | Geotags (the burger menu): the list of countries with the number of photos, the photos of a country, a city or no place in a year, marking, and giving photos a place, taking it away or resetting it, with undo | Built and tested against made-up server answers. Not tried on a phone. The period is a year, and there is no map |
+| People and Face training screens (R47) | Built and tested against made-up server answers (the API client, the lists, the questions and the answers, the loader of face pictures). Not tried on a phone or against a real server: what the screens look like is a placeholder, see `DESIGN.md` |
 | Sync, removal from the phone, upload | Not started |
 
 ## Not started

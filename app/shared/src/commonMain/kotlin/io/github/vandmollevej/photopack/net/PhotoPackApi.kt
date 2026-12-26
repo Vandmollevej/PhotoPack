@@ -359,7 +359,7 @@ private fun parseFolder(e: JsonElement): LibraryFolder? {
 }
 
 /** A photo that is missing what the overview needs (id, time, kind) is left out rather than failing the whole page. */
-private fun parsePhoto(e: JsonElement): Photo? {
+internal fun parsePhoto(e: JsonElement): Photo? {
     val o = e as? JsonObject ?: return null
     val id = o["id"].asText() ?: return null
     val takenAt = o["taken_at"].asText()?.let(::parseRfc3339Millis) ?: return null
