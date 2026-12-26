@@ -251,6 +251,55 @@ func TestTheGuestSeesNothingOfThePrivateFamilyThroughPeople(t *testing.T) {
 	}
 }
 
+func TestTheFacesOfAPersonFollowTheFoldersOfTheUser(t *testing.T) {
+	env := newPeopleLibrary(t)
+	type faceList struct {
+		Items []struct {
+			ID        string `json:"id"`
+			PhotoID   string `json:"photo_id"`
+			Confirmed bool   `json:"confirmed"`
+		} `json:"items"`
+		NextCursor string `json:"next_cursor"`
+	}
+	groups := listPeopleAs(t, env.h, "parent", "?min_photos=1")
+	var a, b personJSON
+	for _, p := range groups.Items {
+		if p.Faces == 3 {
+			b = p
+		} else {
+			a = p
+		}
+	}
+	read := func(user, id, query string) (faceList, int) {
+		rec := peopleCall(env.h, http.MethodGet, "/api/v1/people/"+id+"/faces"+query, user, "")
+		var out faceList
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out, rec.Code
+	}
+	if got, code := read("parent", a.ID, ""); code != 200 || len(got.Items) != 2 {
+		t.Errorf("the parent sees both faces of A: %d %+v", code, got)
+	}
+	if got, code := read("guest", a.ID, ""); code != 200 || len(got.Items) != 1 || got.Items[0].ID != env.face["pub0"] {
+		t.Errorf("the guest sees only the face in the public folder: %d %+v", code, got)
+	}
+	if _, code := read("guest", b.ID, ""); code != http.StatusNotFound {
+		t.Errorf("B is only in the private folder: %d", code)
+	}
+	if got, _ := read("parent", b.ID, "?limit=2"); len(got.Items) != 2 || got.NextCursor != "2" {
+		t.Errorf("a page of two with a next page: %+v", got)
+	}
+	if got, _ := read("parent", b.ID, "?limit=2&cursor=2"); len(got.Items) != 1 || got.NextCursor != "" {
+		t.Errorf("the last page: %+v", got)
+	}
+	if _, code := read("parent", b.ID, "?cursor=-1"); code != http.StatusBadRequest {
+		t.Errorf("a bad cursor: %d", code)
+	}
+}
+
 func TestFaceTrainingOverHttp(t *testing.T) {
 	env := newPeopleLibrary(t)
 	groups := listPeopleAs(t, env.h, "parent", "?min_photos=1")

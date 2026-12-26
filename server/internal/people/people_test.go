@@ -561,6 +561,44 @@ func TestPersonPhotosArePagedNewestFirst(t *testing.T) {
 	}
 }
 
+func TestTheFacesOfAPersonArePagedAndFollowTheFolders(t *testing.T) {
+	e := newEnv(t)
+	// Person A has three faces in the open folder and two in the private one.
+	for i := 0; i < 3; i++ {
+		e.record("open", "g", at(0, 10+i, 0.95))
+	}
+	for i := 0; i < 2; i++ {
+		e.record("private", "g", at(0, 20+i, 0.95))
+	}
+	a := e.people(both, "")[0]
+	if _, err := e.svc.Name(ctx, both, "u", a.ID, "Anna"); err != nil { // the best faces are confirmed, and come first
+		t.Fatal(err)
+	}
+	all, err := e.svc.PersonFaces(ctx, both, a.ID, 0, 100)
+	if err != nil || len(all) != 5 || !all[0].Confirmed {
+		t.Fatalf("all faces: %v %v", all, err)
+	}
+	guest, err := e.svc.PersonFaces(ctx, open, a.ID, 0, 100)
+	if err != nil || len(guest) != 3 {
+		t.Fatalf("the guest sees only the faces of the open folder: %v %v", guest, err)
+	}
+	page, err := e.svc.PersonFaces(ctx, both, a.ID, 4, 100)
+	if err != nil || len(page) != 1 {
+		t.Fatalf("the last page: %v %v", page, err)
+	}
+	if _, err := e.svc.PersonFaces(ctx, nobod, a.ID, 0, 10); err != ErrNotFound {
+		t.Errorf("a user with no folder: %v", err)
+	}
+	// A face that is taken out is no longer one of the person's.
+	if err := e.svc.Unassign(ctx, both, "u", all[4].ID); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := e.svc.PersonFaces(ctx, both, a.ID, 0, 100)
+	if len(left) != 4 {
+		t.Errorf("after taking one out: %v", left)
+	}
+}
+
 func TestTheListOfPeopleCanBeFilteredAndPaged(t *testing.T) {
 	e := newEnv(t)
 	// Direction 0: five photos. Direction 1: one photo. Direction 2: three photos.
