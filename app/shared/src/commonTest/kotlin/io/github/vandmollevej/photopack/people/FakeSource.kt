@@ -1,5 +1,6 @@
 package io.github.vandmollevej.photopack.people
 
+import io.github.vandmollevej.photopack.net.FacePage
 import io.github.vandmollevej.photopack.net.NameResult
 import io.github.vandmollevej.photopack.net.NameSuggestion
 import io.github.vandmollevej.photopack.net.PeoplePage
@@ -34,6 +35,7 @@ internal class FakeSource : PeopleSource {
     var statusReply: () -> PeopleResult<PeopleStatus> = { PeopleResult.Ok(statusOf()) }
     var peopleReply: (String?) -> PeopleResult<PeoplePage> = { PeopleResult.Ok(PeoplePage(emptyList(), null)) }
     var photosReply: (String, String?) -> PeopleResult<PhotoPage> = { _, _ -> PeopleResult.Ok(PhotoPage(emptyList(), null)) }
+    var facesReply: (String, String?) -> PeopleResult<FacePage> = { _, _ -> PeopleResult.Ok(FacePage(emptyList(), null)) }
     var switchOnReply: () -> PeopleResult<Unit> = { PeopleResult.Ok(Unit) }
     var nameReply: (String, String) -> PeopleResult<NameResult> = { id, _ -> PeopleResult.Ok(NameResult(id, null)) }
     var answerReply: () -> PeopleResult<Unit> = { PeopleResult.Ok(Unit) }
@@ -59,6 +61,11 @@ internal class FakeSource : PeopleSource {
     override suspend fun personPhotos(personId: String, cursor: String?): PeopleResult<PhotoPage> {
         calls += "photos:$personId:${cursor.orEmpty()}"
         return photosReply(personId, cursor)
+    }
+
+    override suspend fun personFaces(personId: String, cursor: String?): PeopleResult<FacePage> {
+        calls += "faces:$personId:${cursor.orEmpty()}"
+        return facesReply(personId, cursor)
     }
 
     override suspend fun training(limit: Int): PeopleResult<List<TrainingItem>> {

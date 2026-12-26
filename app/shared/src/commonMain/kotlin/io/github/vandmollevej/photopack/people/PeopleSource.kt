@@ -1,5 +1,6 @@
 package io.github.vandmollevej.photopack.people
 
+import io.github.vandmollevej.photopack.net.FacePage
 import io.github.vandmollevej.photopack.net.NameResult
 import io.github.vandmollevej.photopack.net.PeoplePage
 import io.github.vandmollevej.photopack.net.PeopleResult
@@ -13,6 +14,7 @@ import io.github.vandmollevej.photopack.net.ignoreFace
 import io.github.vandmollevej.photopack.net.mergeGroup
 import io.github.vandmollevej.photopack.net.nameGroup
 import io.github.vandmollevej.photopack.net.people
+import io.github.vandmollevej.photopack.net.personFaces
 import io.github.vandmollevej.photopack.net.peopleStatus
 import io.github.vandmollevej.photopack.net.personPhotos
 import io.github.vandmollevej.photopack.net.rejectGroup
@@ -31,6 +33,8 @@ interface PeopleSource {
     suspend fun people(cursor: String?): PeopleResult<PeoplePage>
 
     suspend fun personPhotos(personId: String, cursor: String?): PeopleResult<PhotoPage>
+
+    suspend fun personFaces(personId: String, cursor: String?): PeopleResult<FacePage>
 
     suspend fun training(limit: Int): PeopleResult<List<TrainingItem>>
 
@@ -59,6 +63,8 @@ class ApiPeopleSource(private val api: PhotoPackApi) : PeopleSource {
     override suspend fun people(cursor: String?) = api.people(cursor)
 
     override suspend fun personPhotos(personId: String, cursor: String?) = api.personPhotos(personId, cursor)
+
+    override suspend fun personFaces(personId: String, cursor: String?) = api.personFaces(personId, cursor)
 
     override suspend fun training(limit: Int) = api.trainingNext(limit)
 

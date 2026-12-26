@@ -27,6 +27,11 @@
     <string name="training_not_a_face">Not a face</string>
     <string name="training_not_this">Not %1$s</string>
     <string name="training_done">Nothing is left to ask about.</string>
+    <string name="people_rename">Rename</string>
+    <string name="people_cancel">Cancel</string>
+    <string name="people_show_photos">Photos</string>
+    <string name="people_show_faces">Faces</string>
+    <string name="people_faces_hint">Tap a face that is not this person.</string>
     <string name="training_take_out">Not the same person: take this face out</string>
     <string name="training_take_out_hint">Tap a face that is not the same person to take it out of the group.</string>
     <string name="menu_settings">Settings</string>

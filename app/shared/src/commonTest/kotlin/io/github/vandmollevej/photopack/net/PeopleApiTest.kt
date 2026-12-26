@@ -8,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -178,6 +179,23 @@ class PeopleApiTest {
         assertEquals(listOf("p1"), page.photos.map { it.id })
         assertEquals("x", page.nextCursor)
         assertEquals("/photopack/api/v1/people/a1/photos", request?.url?.encodedPath)
+    }
+
+    @Test
+    fun theFacesOfAPersonAreReadWithTheirConfirmation() = runTest {
+        var request: HttpRequestData? = null
+        val api = api(
+            body = """{"items":[{"id":"f1","photo_id":"p1","confirmed":true},{"id":"f2","photo_id":"p2","confirmed":false}],"next_cursor":"2"}""",
+            seen = { request = it },
+        )
+        val page = assertIs<PeopleResult.Ok<FacePage>>(api.personFaces("a1", "1", limit = 50)).value
+        assertEquals(listOf("f1", "f2"), page.faces.map { it.id })
+        assertEquals(listOf("p1", "p2"), page.faces.map { it.photoId })
+        assertTrue(page.faces[0].confirmed)
+        assertFalse(page.faces[1].confirmed)
+        assertEquals("2", page.nextCursor)
+        assertEquals("/photopack/api/v1/people/a1/faces", request?.url?.encodedPath)
+        assertEquals("limit=50&cursor=1", request?.url?.encodedQuery)
     }
 
     @Test

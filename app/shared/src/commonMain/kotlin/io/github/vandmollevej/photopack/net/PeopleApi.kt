@@ -41,6 +41,11 @@ data class TrainingItem(
     val suggestions: List<NameSuggestion>,
 )
 
+/** One face of a person, as the user sees it. [confirmed] means that a user has said that the face is this person. */
+data class FaceRef(val id: String, val photoId: String, val confirmed: Boolean)
+
+data class FacePage(val faces: List<FaceRef>, val nextCursor: String?)
+
 /** What naming did. [mergedInto] is set when a person with that name already existed and the two became one. */
 data class NameResult(val personId: String, val mergedInto: String?)
 
@@ -178,6 +183,22 @@ suspend fun PhotoPackApi.personPhotos(personId: String, cursor: String?, limit: 
         val o = e as? JsonObject ?: return@peopleCall null
         val items = o["items"] as? JsonArray ?: return@peopleCall null
         PhotoPage(items.mapNotNull(::parsePhoto), o["next_cursor"].asText()?.takeIf { it.isNotEmpty() })
+    }
+
+/** One page of the faces of a person that the user may see, the confirmed and the clearest first. */
+suspend fun PhotoPackApi.personFaces(personId: String, cursor: String?, limit: Int = 100): PeopleResult<FacePage> =
+    peopleCall(
+        HttpMethod.Get,
+        "/people/${personId.encodeURLPathPart()}/faces",
+        listOfNotNull("limit" to limit.toString(), cursor?.let { "cursor" to it }),
+    ) { e ->
+        val o = e as? JsonObject ?: return@peopleCall null
+        val items = o["items"] as? JsonArray ?: return@peopleCall null
+        val faces = items.mapNotNull { item ->
+            val f = item as? JsonObject ?: return@mapNotNull null
+            FaceRef(f["id"].asText() ?: return@mapNotNull null, f["photo_id"].asText().orEmpty(), f["confirmed"].asBool() == true)
+        }
+        FacePage(faces, o["next_cursor"].asText()?.takeIf { it.isNotEmpty() })
     }
 
 /** The next groups of faces to ask the user about, the biggest first. */

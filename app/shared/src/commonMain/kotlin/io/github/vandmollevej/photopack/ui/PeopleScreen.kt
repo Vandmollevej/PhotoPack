@@ -27,17 +27,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.vandmollevej.photopack.domain.Selection
-import io.github.vandmollevej.photopack.domain.ViewMode
 import io.github.vandmollevej.photopack.net.Person
 import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.people.ApiPeopleSource
 import io.github.vandmollevej.photopack.people.FaceImageLoader
 import io.github.vandmollevej.photopack.people.PeopleController
 import io.github.vandmollevej.photopack.people.PeoplePhase
-import io.github.vandmollevej.photopack.people.PeopleSource
 import io.github.vandmollevej.photopack.people.PeopleState
-import io.github.vandmollevej.photopack.people.PersonPhotosController
 import io.github.vandmollevej.photopack.resources.Res
 import io.github.vandmollevej.photopack.resources.library_retry
 import io.github.vandmollevej.photopack.resources.menu_people
@@ -46,7 +42,6 @@ import io.github.vandmollevej.photopack.resources.people_none_yet
 import io.github.vandmollevej.photopack.resources.people_not_set_up
 import io.github.vandmollevej.photopack.resources.people_off
 import io.github.vandmollevej.photopack.resources.people_off_ask
-import io.github.vandmollevej.photopack.resources.people_photos_count
 import io.github.vandmollevej.photopack.resources.people_progress
 import io.github.vandmollevej.photopack.resources.people_turn_on
 import io.github.vandmollevej.photopack.resources.people_unnamed
@@ -82,7 +77,10 @@ fun PeopleScreen(services: AppServices, onBack: () -> Unit) {
             training = false
             controller.retry() // what was answered has changed the people
         })
-        person != null -> PersonPage(services, source, person, onBack = { open = null })
+        person != null -> PersonPage(services, source, faces, person, onBack = {
+            open = null
+            controller.retry() // a face may have been taken out, or the person renamed
+        })
         else -> ScreenFrame(title = Res.string.menu_people, onBack = onBack) {
             PeopleContent(
                 state = state,
@@ -180,49 +178,6 @@ private fun PeopleGrid(
                     textAlign = TextAlign.Center,
                 )
             }
-        }
-    }
-}
-
-/** The photos that one person is in, as the photo overview shows photos (squares, by day). */
-@Composable
-private fun PersonPage(services: AppServices, source: PeopleSource, person: Person, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val photos = remember(person.id) { PersonPhotosController(source, person.id, scope) }
-    DisposableEffect(photos) {
-        photos.start()
-        onDispose { photos.stop() }
-    }
-    val state by photos.state.collectAsState()
-    ScreenFrame(title = Res.string.menu_people, onBack = onBack) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                person.name ?: stringResource(Res.string.people_unnamed),
-                color = PhotoPackColors.Brown,
-                modifier = Modifier.padding(horizontal = EdgePadding),
-            )
-            if (state.problem != null) {
-                Column(Modifier.padding(horizontal = EdgePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource((state.problem ?: Problem.Unexpected).sentence()), color = PhotoPackColors.Brown)
-                    PillButton(Res.string.library_retry, photos::retry, Modifier.fillMaxWidth())
-                }
-            } else if (state.loading && state.photos.isEmpty()) {
-                Text(stringResource(Res.string.people_loading), color = PhotoPackColors.Brown, modifier = Modifier.padding(horizontal = EdgePadding))
-            } else {
-                Text(
-                    stringResource(Res.string.people_photos_count, person.photos),
-                    color = PhotoPackColors.Brown,
-                    modifier = Modifier.padding(horizontal = EdgePadding),
-                )
-            }
-            PhotoOverview(
-                photos = state.photos,
-                mode = ViewMode.Squares,
-                selection = Selection(),
-                onSelectionChange = {},
-                thumbnails = services.thumbnails,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
