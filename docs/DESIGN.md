@@ -13,9 +13,19 @@ Nothing in PhotoPack is invented. Every colour, size and shape comes from one of
 
 Checked on 2026-12-25 against the Mailpack logo itself (1254 x 1254 pixels, measured on the solid pixels): cream (`#F9F2E6`) and royal blue (`#0255C9`) occur in it exactly, brown (`#62200C`) occurs exactly in a few hundred pixels (the text on the leather band), and the edge colour is within 4.5 (of 441) of a common logo colour. The logo is a shaded picture with more than 100,000 colours, so the four values are the base colours of its parts, not the only colours in it.
 
+## Logo
+
+The logo is the owner's own picture, `assets/logo/photopack-logo.png` (1254 x 1254, transparent background), used unchanged and only scaled:
+
+- iPhone app icon: flattened on cream (`#F9F2E6`, no alpha channel, as App Store Connect demands), centred, at 76 % of the icon so the whole logo stays inside the rounded mask of iOS. No shadow and no effect.
+- Android: adaptive icon with the logo inside the 66 dp safe circle of the 108 dp canvas on a cream background; the older PNG icons show the central 72 dp of the same picture.
+- Synology package: `PACKAGE_ICON.PNG` (72 px) and `PACKAGE_ICON_256.PNG` (256 px), transparent.
+- Login screen: at the top, 96 dp wide (the width of a footer button, the smallest existing size where the lettering can be read).
+- Web: `server/web/static/` holds `logo.png`, `favicon.ico` and `apple-touch-icon.png` for the pages the server will serve.
+- `scripts/ci/test_icons.py` checks sizes, the missing alpha channel and the cream corner of the iPhone icon.
+
 ## Placeholders (to be replaced when the owner decides)
 
-- Package icon: a blue square with a cream circle, drawn only with the colours above.
 - Icons in the apps: Material Symbols on both platforms (the owner's choice, 2026-12-26), outlined, weight 400, not filled, 24 px. Each is embedded as a vector path in `ui/Symbols.kt`, so nothing is fetched at run time. Which symbol stands for which function is a placeholder choice. Material Symbols are made by Google and licensed under the Apache License 2.0 (<https://github.com/google/material-design-icons>).
 
 ## Mobile app placeholders (sizes and shapes were not specified)
@@ -39,7 +49,7 @@ The first version of the shell uses simple placeholders. Replace them when the o
 ## Login screen placeholders
 
 - Fields in this order: the server (a QuickConnect ID or an address), the DSM user name, the password. A fourth field for the code appears only when DSM asks for it. One button below logs in.
-- Plain text fields and one button of the platform, in the four colours. No logo, picture or other element until the owner decides.
+- Plain text fields and one button of the platform, in the four colours. The logo stands at the top, centred, above the first field (see Logo). No other picture or element until the owner decides.
 - Under the fields, the box "Remember me on this device" (ticked to begin with) is the platform's own checkbox (Material), with the label in the same brown text as the other lines. Ticked it is blue with a cream tick; not ticked it has the edge-coloured frame that an unselected footer button has. It has no colour, size or shape of its own, and it looks the same when it is disabled while the app connects, as the fields do.
 - Messages are one plain sentence per case, with no error numbers (a wrong password, a blocked address, a code that is required or wrong, two-step verification that DSM demands but the user has not set up, a server that cannot be found).
 - Log out is the last of the six round icon buttons in the burger menu box (the `logout` symbol), as a placeholder until Settings exists.

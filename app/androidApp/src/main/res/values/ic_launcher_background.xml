@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cream of the Mailpack theme, the same value as PhotoPackColors.Cream (docs/DESIGN.md). -->
+    <color name="ic_launcher_background">#F9F2E6</color>
+</resources>
