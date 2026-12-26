@@ -7,8 +7,10 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -205,5 +207,67 @@ func TestScanWithStopsWhenCancelled(t *testing.T) {
 	cancel()
 	if _, err := ScanWith(ctx, "f", root, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestScanReportSaysWhatItReadAndWhatItKept(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	mtime := time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC)
+	write(t, filepath.Join(root, "a.jpg"), exiftest.JPEG(exiftest.Options{Date: "2024:05:06 07:08:09"}), mtime)
+	write(t, filepath.Join(root, "b.jpg"), exiftest.JPEG(exiftest.Options{Date: "2024:05:07 07:08:09"}), mtime)
+	write(t, filepath.Join(root, "clip.mp4"), []byte("not really a video"), mtime)
+
+	first, err := ScanReport(context.Background(), "f", root, nil)
+	if err != nil || len(first.Items) != 3 || first.Read != 3 || first.Reused != 0 || first.Unreadable != 0 {
+		t.Fatalf("a first scan reads everything: %+v %v", first, err)
+	}
+	known := map[string]store.Photo{}
+	for _, p := range first.Items {
+		known[p.RelPath] = p
+	}
+
+	again, err := ScanReport(context.Background(), "f", root, known)
+	if err != nil || len(again.Items) != 3 || again.Read != 0 || again.Reused != 3 {
+		t.Fatalf("nothing changed, so nothing is read again: %+v %v", again, err)
+	}
+
+	write(t, filepath.Join(root, "b.jpg"), exiftest.JPEG(exiftest.Options{Date: "2020:01:01 00:00:00"}), mtime.Add(time.Minute))
+	write(t, filepath.Join(root, "c.jpg"), exiftest.JPEG(exiftest.Options{Date: "2024:05:08 07:08:09"}), mtime)
+	third, err := ScanReport(context.Background(), "f", root, known)
+	if err != nil || len(third.Items) != 4 || third.Read != 2 || third.Reused != 2 {
+		t.Fatalf("one changed and one new file are read, the two others are not: %+v %v", third, err)
+	}
+}
+
+func TestScanReportRefusesAFolderThatMayNotBeRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	root := filepath.Join(t.TempDir(), "library")
+	write(t, filepath.Join(root, "a.jpg"), jpegBytes(t, 4, 4), time.Now())
+	if err := os.Chmod(root, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	if _, err := ScanReport(context.Background(), "f", root, nil); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("a folder that may not be read must be an error, not an empty library: %v", err)
+	}
+}
+
+func TestScanReportCountsTheSubFoldersItCouldNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	root := filepath.Join(t.TempDir(), "library")
+	write(t, filepath.Join(root, "a.jpg"), jpegBytes(t, 4, 4), time.Now())
+	write(t, filepath.Join(root, "locked", "b.jpg"), jpegBytes(t, 4, 4), time.Now())
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	got, err := ScanReport(context.Background(), "f", root, nil)
+	if err != nil || len(got.Items) != 1 || got.Unreadable != 1 {
+		t.Fatalf("the photo next to the locked folder is found, and the locked folder is counted: %+v %v", got, err)
 	}
 }

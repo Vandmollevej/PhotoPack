@@ -3,8 +3,10 @@ package pathsafe
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -81,5 +83,41 @@ func TestMissingFileIsNotReportedAsOutside(t *testing.T) {
 	_, err := Open(root, "holiday/missing.jpg")
 	if err == nil || errors.Is(err, ErrOutside) {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCheckListableSaysWhetherAFolderCanBeListed(t *testing.T) {
+	tmp := t.TempDir()
+	if err := CheckListable(tmp); err != nil {
+		t.Fatalf("an empty folder is fine: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "a.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckListable(tmp); err != nil {
+		t.Fatalf("a folder with files is fine: %v", err)
+	}
+	if err := CheckListable(filepath.Join(tmp, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a folder that is not there: %v", err)
+	}
+}
+
+func TestCheckListableSeesAFolderThatMayNotBeRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	dir := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if err := CheckListable(dir); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("a folder that may not be read must be an error, not an empty folder: %v", err)
 	}
 }

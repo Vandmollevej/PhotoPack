@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Vandmollevej/PhotoPack/server/internal/pathsafe"
 )
 
 var (
@@ -16,6 +18,9 @@ var (
 	ErrNotFound = errors.New("no such folder")
 	// ErrNotAllowed means the folder exists, but may not be attached or listed.
 	ErrNotAllowed = errors.New("this folder may not be attached")
+	// ErrUnreadable means the folder exists and may be attached, but the user that PhotoPack runs as is not allowed to
+	// read it. On a Synology that is the package user PhotoPack, which needs read access to the shared folder.
+	ErrUnreadable = errors.New("PhotoPack may not read this folder")
 )
 
 // maxEntries keeps one answer from growing without limit in a folder with a huge number of sub-folders.
@@ -98,6 +103,13 @@ func Resolve(dir string, roots []string, forbidden ...string) (string, error) {
 			return "", ErrNotAllowed
 		}
 	}
+	// A folder that PhotoPack may not read would be attached and then look empty, so it is said now.
+	if err := pathsafe.CheckListable(real); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return "", ErrUnreadable
+		}
+		return "", err
+	}
 	return real, nil
 }
 
@@ -123,6 +135,9 @@ func Browse(dir string, roots []string) (string, []string, error) {
 		return "", nil, ErrNotAllowed
 	}
 	entries, err := os.ReadDir(real)
+	if errors.Is(err, fs.ErrPermission) {
+		return "", nil, ErrUnreadable
+	}
 	if err != nil {
 		return "", nil, err
 	}

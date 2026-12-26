@@ -92,7 +92,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Folder"
         "400":
-          description: The folder does not exist or cannot be attached
+          description: The folder does not exist, cannot be attached, or PhotoPack may not read it (on a Synology, the user PhotoPack needs read access to the shared folder in DSM)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -145,10 +145,32 @@ paths:
                     description: Folder names (or full paths when the allowed places are listed).
                     items: { type: string }
         "400":
-          description: The folder does not exist or cannot be listed
+          description: The folder does not exist, cannot be listed, or PhotoPack may not read it (on a Synology, the user PhotoPack needs read access to the shared folder in DSM)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/scans:
+    get:
+      tags: [folders]
+      summary: How the reading of each attached folder went (administrators only)
+      description: |
+        For every attached folder that has been asked for: whether it is waiting, being read, done or failed, how many
+        photos the last finished reading found, how many of them it had to read from the file and how many it kept from
+        the reading before (a folder that has not changed is not read again), how many sub-folders it could not read, how
+        long it took, and why it failed. A folder that cannot be read otherwise only shows as photos that never come.
+      responses:
+        "200":
+          description: One entry per folder, ordered by folder id. Empty when no folder has been read yet.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScanStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
   /folders/{folderId}/items:
@@ -589,6 +611,22 @@ components:
           enum: [shared, personal, public]
         parent_id: { type: string, nullable: true }
         rights: { $ref: "#/components/schemas/Rights" }
+    ScanStatus:
+      type: object
+      required: [folder_id, name, state, items, read, reused, unreadable, seconds]
+      properties:
+        folder_id: { type: string }
+        name: { type: string }
+        state:
+          type: string
+          enum: [waiting, reading, done, failed]
+        items: { type: integer, description: "What the last finished reading found." }
+        read: { type: integer, description: "Of those, how many were new or changed and so read from the file." }
+        reused: { type: integer, description: "And how many were unchanged and so not read again." }
+        unreadable: { type: integer, description: "Sub-folders that could not be read, whose photos are missing." }
+        started_at: { type: string, format: date-time, description: "When the reading that is running, or the last one, began." }
+        seconds: { type: number, description: "How long the last reading took, finished or not." }
+        error: { type: string, description: "Why the last reading failed. Absent unless it did." }
     Photo:
       type: object
       required: [id, taken_at, media, width, height]

@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/folders", s.withUser(s.attachFolder))
 	mux.HandleFunc("POST /api/v1/folders/{id}/scan", s.withUser(s.scanFolder))
 	mux.HandleFunc("GET /api/v1/admin/directories", s.withUser(s.directories))
+	mux.HandleFunc("GET /api/v1/admin/scans", s.withUser(s.scans))
 	mux.HandleFunc("GET /api/v1/photos", s.withUser(s.photos))
 	mux.HandleFunc("GET /api/v1/photos/{id}", s.withUser(s.photo))
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", s.withUser(s.thumbnail))

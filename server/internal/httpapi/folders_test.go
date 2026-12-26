@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -252,5 +253,67 @@ func TestTheNoIndexAndNosniffHeadersAlsoCoverTheAdminAnswers(t *testing.T) {
 	fx.scanner.Wait()
 	if rec.Header().Get("X-Robots-Tag") == "" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("headers: %v", rec.Header())
+	}
+}
+
+func TestAnAdministratorSeesHowTheReadingOfEachFolderWent(t *testing.T) {
+	fx := newAttach(t)
+	rec := post(fx.handler, "/api/v1/folders", "admin", attachBody("Photo", filepath.Join(fx.root, "photo")))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("attach: %d %s", rec.Code, rec.Body)
+	}
+	var created folderJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	fx.scanner.Wait()
+
+	rec = get(fx.handler, "/api/v1/admin/scans", "admin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scans: %d %s", rec.Code, rec.Body)
+	}
+	var got []scanJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+		t.Fatalf("one folder has been read: %v %s", err, rec.Body)
+	}
+	if s := got[0]; s.FolderID != created.ID || s.Name != "Photo" || s.State != "done" || s.Items != 2 || s.Read != 2 || s.Reused != 0 || s.Unreadable != 0 || s.StartedAt == "" || s.Error != "" {
+		t.Fatalf("how the reading went: %+v", s)
+	}
+
+	for user, want := range map[string]int{"parent": http.StatusForbidden, "guest": http.StatusForbidden, "": http.StatusUnauthorized} {
+		if rec := get(fx.handler, "/api/v1/admin/scans", user); rec.Code != want {
+			t.Fatalf("%q: %d, want %d", user, rec.Code, want)
+		}
+	}
+}
+
+func TestWithoutAFolderThereIsNothingToSay(t *testing.T) {
+	fx := newAttach(t)
+	rec := get(fx.handler, "/api/v1/admin/scans", "admin")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("an empty list, not null: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAFolderThatPhotoPackMayNotReadIsRefusedWithWhatToDo(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	fx := newAttach(t)
+	locked := filepath.Join(fx.root, "private-family")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	rec := post(fx.handler, "/api/v1/folders", "admin", attachBody("Family", locked))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "read access") {
+		t.Fatalf("attaching a folder that may not be read: %d %s", rec.Code, rec.Body)
+	}
+	rec = get(fx.handler, "/api/v1/admin/directories?path="+locked, "admin")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "read access") {
+		t.Fatalf("listing a folder that may not be read: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(fx.handler, "/api/v1/admin/scans", "admin"); strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("nothing was attached, so nothing was read: %s", rec.Body)
 	}
 }

@@ -40,11 +40,33 @@ func Scan(folderID, root string) ([]store.Photo, error) {
 //
 // It returns an error when the folder itself cannot be read. An empty folder is not an error.
 func ScanWith(ctx context.Context, folderID, root string, known map[string]store.Photo) ([]store.Photo, error) {
-	if info, err := os.Stat(root); err != nil {
+	r, err := ScanReport(ctx, folderID, root, known)
+	if err != nil {
 		return nil, err
-	} else if !info.IsDir() {
-		return nil, errors.New("not a folder: " + root)
 	}
+	return r.Items, nil
+}
+
+// Report is what a scan found, and how much work it took.
+type Report struct {
+	Items      []store.Photo
+	Read       int // new or changed items, which were read from the file
+	Reused     int // unchanged items, which were not read again: they keep what the earlier scan found
+	Unreadable int // sub-folders that could not be read, so what is in them is missing from Items
+}
+
+// ScanReport is ScanWith that also says how much it had to read. A folder that the program may not list is an error,
+// and not an empty folder: on a Synology that means the package user has no read access to the shared folder.
+func ScanReport(ctx context.Context, folderID, root string, known map[string]store.Photo) (Report, error) {
+	if info, err := os.Stat(root); err != nil {
+		return Report{}, err
+	} else if !info.IsDir() {
+		return Report{}, errors.New("not a folder: " + root)
+	}
+	if err := pathsafe.CheckListable(root); err != nil {
+		return Report{}, err
+	}
+	var report Report
 	var paths []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if cerr := ctx.Err(); cerr != nil {
@@ -52,6 +74,7 @@ func ScanWith(ctx context.Context, folderID, root string, known map[string]store
 		}
 		if err != nil { // something unreadable: skip it and carry on
 			if d != nil && d.IsDir() {
+				report.Unreadable++
 				return fs.SkipDir
 			}
 			return nil
@@ -74,7 +97,7 @@ func ScanWith(ctx context.Context, folderID, root string, known map[string]store
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return Report{}, err
 	}
 
 	items := media.Group(paths)
@@ -82,7 +105,7 @@ func ScanWith(ctx context.Context, folderID, root string, known map[string]store
 	for i, it := range items {
 		if i%256 == 0 {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return Report{}, err
 			}
 		}
 		p := store.Photo{ID: id(folderID, primary(it)), FolderID: folderID, RelPath: primary(it)}
@@ -104,12 +127,17 @@ func ScanWith(ctx context.Context, folderID, root string, known map[string]store
 		p.TakenAt = p.ModTime
 		if k, ok := known[p.RelPath]; ok && k.Size == p.Size && k.ModTime.Equal(p.ModTime) && k.Media == p.Media && k.VideoPath == p.VideoPath {
 			p.TakenAt, p.Width, p.Height = k.TakenAt, k.Width, k.Height
-		} else if p.Media != "video" {
-			readPhotoDetails(root, &p)
+			report.Reused++
+		} else {
+			report.Read++
+			if p.Media != "video" {
+				readPhotoDetails(root, &p)
+			}
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	report.Items = out
+	return report, nil
 }
 
 func primary(it media.Item) string {
