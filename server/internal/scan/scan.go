@@ -198,8 +198,18 @@ func (s *Scanner) scanOnce(folderID string) {
 
 	// What the reading finds is saved as it goes, a few items at a time, so that photos can be listed while a big folder
 	// is still being read. Only new and changed items are written: an unchanged folder costs no writes at all.
-	found, err := indexer.ScanStream(s.ctx, folder.ID, folder.RootPath, known, s.opt, func(batch []store.Photo, p indexer.Progress) error {
+	opt := s.opt
+	opt.All = false // a batch must hold only photos that were read from their files: the positions are saved from it
+	found, err := indexer.ScanStream(s.ctx, folder.ID, folder.RootPath, known, opt, func(batch []store.Photo, p indexer.Progress) error {
 		if err := s.store.SavePhotos(s.ctx, batch); err != nil {
+			return err
+		}
+		// Where each photo was taken comes from its file. A photo that has no position loses any it had, because its file
+		// has changed. If the positions cannot be saved, the index must not be trusted next time (the photos of this batch
+		// are saved, so they would look unchanged and never get their positions): the folder is then read in full.
+		if err := s.store.SavePositions(s.ctx, batch); err != nil {
+			s.logf("scan: %q: the positions could not be saved: %v", folder.Name, err)
+			_ = s.store.SetMeta(s.ctx, versionKey(folderID), "")
 			return err
 		}
 		s.update(folderID, func(st *Status) {

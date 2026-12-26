@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -110,7 +111,7 @@ func TestAFolderIsReadIntoTheIndex(t *testing.T) {
 	if got := f.names(); strings.Join(got, ",") != "2024/b.jpg,a.jpg" {
 		t.Fatalf("index: %v\n%s", got, f.log())
 	}
-	if v, _ := f.st.Meta(f.ctx, versionKey("f1")); v != "1" {
+	if v, _ := f.st.Meta(f.ctx, versionKey("f1")); v != strconv.Itoa(indexer.Version) {
 		t.Fatalf("the version of the index is noted: %q", v)
 	}
 	photos, _ := f.st.FolderPhotos(f.ctx, "f1")
