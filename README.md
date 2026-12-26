@@ -39,3 +39,7 @@ PhotoPack finds the country and the city of a picture on your own NAS, from the 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+### Face recognition
+
+PhotoPack finds faces with two small neural networks from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo): YuNet (face detection, MIT licence) and SFace (face recognition, Apache 2.0 licence). Their files are not in this repository: CI fetches them from a pinned address, checks their SHA-256, and puts them in the Synology package together with their licence texts (see [server/models](server/models/README.md)). They run on the NAS, in the program itself, and nothing about a face ever leaves the NAS. Face recognition is off until an administrator switches it on.
