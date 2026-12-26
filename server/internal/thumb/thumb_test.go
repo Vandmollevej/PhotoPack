@@ -118,3 +118,21 @@ func TestRefusesWhatItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderAllMakesEveryThumbnailFromOneDecode(t *testing.T) {
+	src := pngBytes(t, solid(400, 200, color.RGBA{10, 200, 30, 255}))
+	opts := []Options{{Size: 100, Fit: FitSquare}, {Size: 50, Fit: FitOriginal}}
+	all, err := RenderAll(bytes.NewReader(src), 1, opts)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%v %v", len(all), err)
+	}
+	for i, o := range opts {
+		one, err := Render(bytes.NewReader(src), 1, o)
+		if err != nil || !bytes.Equal(one, all[i]) {
+			t.Fatalf("thumbnail %d is the same as one made alone: %v", i, err)
+		}
+	}
+	if _, err := RenderAll(bytes.NewReader(src), 1, nil); err == nil {
+		t.Fatal("asking for nothing is an error")
+	}
+}
