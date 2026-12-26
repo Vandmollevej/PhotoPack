@@ -17,6 +17,12 @@ tar -xzf "$W/package.tgz" -C "$W/target"
 for f in bin/photopack nginx/photopack-dsm.conf ui/config; do
   [ -f "$W/target/$f" ] || fail "$f is missing in the package"
 done
+# The face models and their licence texts (server/models) must be in the package, and be the files that were meant.
+HERE=$(cd "$(dirname "$0")" && pwd)
+for f in face_detection_yunet_2026may.onnx face_recognition_sface_2021dec.onnx YuNet-LICENSE.txt SFace-LICENSE.txt; do
+  [ -f "$W/target/share/models/$f" ] || fail "share/models/$f is missing in the package"
+done
+( cd "$W/target/share/models" && sha256sum -c "$HERE/../server/models/SHA256SUMS" > /dev/null ) || fail "a face model in the package is not the file that was meant (SHA256SUMS)"
 jq -e . "$W/conf/privilege" "$W/conf/resource" "$W/target/ui/config" > /dev/null || fail "a file that must be JSON is not"
 
 # The resource must hand DSM's web server a file that is in the package, as a path inside the package's target folder.

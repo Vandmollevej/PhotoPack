@@ -14,6 +14,7 @@ import (
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/access"
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
+	"github.com/Vandmollevej/PhotoPack/server/internal/people"
 	"github.com/Vandmollevej/PhotoPack/server/internal/ratelimit"
 	"github.com/Vandmollevej/PhotoPack/server/internal/shares"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
@@ -40,6 +41,8 @@ type Deps struct {
 	Shares    *shares.Service
 	Directory Directory
 	Now       func() time.Time // the clock of sharing (default time.Now)
+	People    *people.Service  // may be nil: the faces of the photos are then not available (503)
+	Faces     FaceJob          // the background job that reads the photos for faces; may be nil
 }
 
 // Server holds the dependencies of the HTTP handlers.
@@ -106,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photos/{id}/original", s.withUser(s.original))
 	mux.HandleFunc("GET /api/v1/photos/{id}/live", s.withUser(s.live))
 	s.shareRoutes(mux)
+	s.peopleRoutes(mux)
 	return secureHeaders(mux)
 }
 

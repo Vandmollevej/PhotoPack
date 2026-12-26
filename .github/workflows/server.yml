@@ -23,8 +23,21 @@ jobs:
         with:
           go-version-file: server/go.mod
 
+      # The two face models are not in git (server/models/README.md). The tests that need them run when
+      # PHOTOPACK_MODELS says where they are, and the .spk gets them under share/models.
+      - name: Keep the face models between runs
+        uses: actions/cache@v4
+        with:
+          path: build/models
+          key: face-models-${{ hashFiles('server/models/SHA256SUMS') }}
+
+      - name: Fetch the face models
+        run: sh server/models/fetch-models.sh build/models
+
       - name: Vet and test
         working-directory: server
+        env:
+          PHOTOPACK_MODELS: ${{ github.workspace }}/build/models
         run: |
           go vet ./...
           go test ./...
@@ -38,6 +51,8 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
             -ldflags "-s -w -X github.com/Vandmollevej/PhotoPack/server/internal/version.Version=$VERSION" \
             -o ../build/tree/bin/photopack ./cmd/photopack
+          mkdir -p ../build/tree/share/models
+          cp ../build/models/* ../build/tree/share/models/
 
       - name: Assemble the .spk
         run: sh spk/build-spk.sh build/tree build/out "$VERSION"

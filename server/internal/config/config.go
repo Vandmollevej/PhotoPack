@@ -32,6 +32,11 @@ type Config struct {
 	AuthCGI string
 	// AdminGroup is the DSM group whose members are administrators.
 	AdminGroup string
+	// ModelDir is where the two face models are (see server/models/README.md). Empty means the "share/models" folder of
+	// the package, next to the program.
+	ModelDir string
+	// FaceWorkers is how many photos are read for faces at the same time (the reading is slow, and meant to be).
+	FaceWorkers int
 }
 
 // FromEnv reads the settings from environment variables. getenv is injected so tests need no real environment.
@@ -45,6 +50,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		DSMURL:       "http://127.0.0.1:5000",
 		AuthCGI:      "/usr/syno/synoman/webman/modules/authenticate.cgi",
 		AdminGroup:   "administrators",
+		FaceWorkers:  2,
 	}
 	if p := getenv("PHOTOPACK_PORT"); p != "" {
 		n, err := strconv.Atoi(p)
@@ -116,6 +122,19 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if g := strings.TrimSpace(getenv("PHOTOPACK_ADMIN_GROUP")); g != "" {
 		cfg.AdminGroup = g
+	}
+	if d := getenv("PHOTOPACK_MODEL_DIR"); d != "" {
+		if !filepath.IsAbs(d) {
+			return Config{}, fmt.Errorf("PHOTOPACK_MODEL_DIR must be an absolute path, got %q", d)
+		}
+		cfg.ModelDir = filepath.Clean(d)
+	}
+	if w := getenv("PHOTOPACK_FACE_WORKERS"); w != "" {
+		n, err := strconv.Atoi(w)
+		if err != nil || n < 1 || n > 8 {
+			return Config{}, fmt.Errorf("PHOTOPACK_FACE_WORKERS must be a number from 1 to 8, got %q", w)
+		}
+		cfg.FaceWorkers = n
 	}
 	return cfg, nil
 }
