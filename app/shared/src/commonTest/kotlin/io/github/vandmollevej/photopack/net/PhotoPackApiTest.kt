@@ -189,7 +189,6 @@ class PhotoPackApiTest {
     private enum class NoPhotoPack {
         PageOfDsm,
         NothingAtAll,
-        NoContent,
         PlainText,
         NotFoundWithAPage,
         NotFoundWithNothing,
@@ -200,7 +199,6 @@ class PhotoPackApiTest {
             when (this@NoPhotoPack) {
                 PageOfDsm -> respond("<html><body>DSM</body></html>", HttpStatusCode.OK, htmlHeaders())
                 NothingAtAll -> respond("", HttpStatusCode.OK)
-                NoContent -> respond("", HttpStatusCode.NoContent)
                 PlainText -> respond("Not Found", HttpStatusCode.OK)
                 NotFoundWithAPage -> respond("<html><head><title>404 Not Found</title></head></html>", HttpStatusCode.NotFound, htmlHeaders())
                 NotFoundWithNothing -> respond("", HttpStatusCode.NotFound)

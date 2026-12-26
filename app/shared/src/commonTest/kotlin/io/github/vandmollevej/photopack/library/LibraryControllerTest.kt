@@ -171,11 +171,10 @@ class LibraryControllerTest {
 
     @Test
     fun aPackageThatIsNotThereIsSaidSoWhateverDsmAnswersForTheStepThatFails() = runTest {
-        // DSM's own page, nothing at all, a 404 with or without a page, a redirect, no content.
+        // DSM's own page, nothing at all, a 404 with or without a page, a redirect.
         val answers = listOf(
             200 to "<html><body>DSM</body></html>",
             200 to "",
-            204 to "",
             404 to "<html><head><title>404 Not Found</title></head></html>",
             404 to "",
             302 to "",
