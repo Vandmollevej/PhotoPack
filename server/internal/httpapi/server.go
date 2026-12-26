@@ -40,6 +40,10 @@ type Server struct {
 	deps     Deps
 	thumbDir string        // where finished thumbnails are kept; empty means they are not kept
 	thumbSem chan struct{} // limits how many pictures are decoded at the same time
+
+	warmSem    chan struct{}       // the one place for making thumbnails ahead of time, next to the ones for the app
+	warmPace   float64             // how long the warmer rests after a job, as a part of how long the job took
+	warmFailed map[string]struct{} // the thumbnails that could not be made (only the warmer looks at it)
 }
 
 // maxThumbJobs is how many pictures may be decoded at once: decoding a large photo uses a lot of memory.
@@ -47,7 +51,10 @@ const maxThumbJobs = 2
 
 // New creates a server.
 func New(cfg config.Config, deps Deps) *Server {
-	s := &Server{cfg: cfg, deps: deps, thumbSem: make(chan struct{}, maxThumbJobs)}
+	s := &Server{
+		cfg: cfg, deps: deps, thumbSem: make(chan struct{}, maxThumbJobs),
+		warmSem: make(chan struct{}, 1), warmPace: 1, warmFailed: map[string]struct{}{},
+	}
 	if cfg.DataDir != "" {
 		s.thumbDir = filepath.Join(cfg.DataDir, "thumbs")
 	}

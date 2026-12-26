@@ -23,6 +23,9 @@ type Config struct {
 	AllowedRoots []string
 	// ScanInterval is how often every attached folder is read again.
 	ScanInterval time.Duration
+	// ThumbsAhead is how many of the newest photos get their thumbnails made ahead of time, in the background, so
+	// that they are there the first time the app shows them. 0 switches it off.
+	ThumbsAhead int
 	// DSMURL is where DSM's own web API answers on this NAS. It is only ever used from the NAS itself.
 	DSMURL string
 	// AuthCGI is DSM's program that tells who a login belongs to. Without it on this machine, nobody can log in.
@@ -38,6 +41,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		DataDir:      "./data",
 		AllowedRoots: []string{"/volume1", "/volume2", "/volume3", "/volume4"},
 		ScanInterval: 15 * time.Minute,
+		ThumbsAhead:  3000,
 		DSMURL:       "http://127.0.0.1:5000",
 		AuthCGI:      "/usr/syno/synoman/webman/modules/authenticate.cgi",
 		AdminGroup:   "administrators",
@@ -85,6 +89,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("PHOTOPACK_SCAN_MINUTES must be a number of minutes from 1 to 1440, got %q", m)
 		}
 		cfg.ScanInterval = time.Duration(n) * time.Minute
+	}
+	if a := getenv("PHOTOPACK_THUMBS_AHEAD"); a != "" {
+		n, err := strconv.Atoi(a)
+		if err != nil || n < 0 || n > 1_000_000 {
+			return Config{}, fmt.Errorf("PHOTOPACK_THUMBS_AHEAD must be a number of photos from 0 (off) to 1000000, got %q", a)
+		}
+		cfg.ThumbsAhead = n
 	}
 	if u := getenv("PHOTOPACK_DSM_URL"); u != "" {
 		parsed, err := url.Parse(u)
