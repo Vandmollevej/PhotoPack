@@ -79,3 +79,12 @@ Nothing here is tried until the owner says yes. Each step says what to write dow
 6. Giving a place: as a user with the right to write in the folder, `POST /api/v1/geotags` with three photo ids and `{"action": "set", "country": "<code>", "place": "<name>"}` answers `changed: 3` and a `batch_id`. As a user with the right to read only, the same answers `not allowed` for each photo, and for a photo of a folder the user may not read it answers `not found`, like a photo that is not there. In File Station the photo files are unchanged (date and size).
 7. `POST /api/v1/geotags/<batch_id>/undo` gives the photos back what they had, once (a second time answers 409), and only to the user who made the change.
 8. Stop and start the package: the given places are still there (they are in the index).
+
+## People and Face training (needs the owner's yes before anything is switched on)
+
+1. After installing a package that has the face models (`share/models` in the package folder), the log says `faces: ready`. Without them it says `faces: off` and everything else works as before.
+2. In the app, an administrator switches face recognition on (all folders, `global`). Watch the progress (`GET /api/v1/people/status`): photos done per folder, faces found. The first pass over a big library is long; note how many photos a minute it reads, and what the processor load of the NAS is (the job runs at nice 19 and should not slow DSM).
+3. Pause and resume (`PUT /api/v1/admin/people` with `paused`) and check that the work stops and goes on. Restart the package in the middle of the pass: it must go on where it was (only photos that are done are skipped).
+4. With a second DSM user who may read only one of the folders: the user sees only the people and photos of that folder, and a person who is only in the other folder gives `not found`.
+5. Face training: name a group, join two, say "not X", take a face out. The answers must still be there after a restart of the package.
+6. Remove everything (`DELETE /api/v1/admin/people/data`) and check that the faces and the small pictures (`faces/` in the data folder) are gone.

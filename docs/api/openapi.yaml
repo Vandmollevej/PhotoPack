@@ -22,6 +22,7 @@ tags:
   - name: public-folder
   - name: settings
   - name: setup
+  - name: people
 security:
   - dsmSession: []
 paths:
@@ -750,6 +751,296 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SetupState"
+  /people:
+    get:
+      tags: [people]
+      summary: The people in the photos that the user may read
+      description: |
+        The faces in the photos are found by a background job on the NAS (see docs/PEOPLE-AND-FACE-TRAINING-ANALYSIS-AND-DESIGN.md)
+        and grouped into people. Everything here is answered from the folders that the user may read in DSM: a person is
+        listed only if the user may read at least one photo with a face of that person, and the counts, the photos and the
+        pictures of faces are only those of the readable folders. A person who lives only in other folders does not exist
+        for the user (404, like a missing id). The name belongs to the person, so everybody who sees the person sees the name.
+        Named people come first, then groups of faces that nobody has named yet, the biggest first.
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, named, unnamed], default: all } }
+        - { name: min_photos, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 3 }, description: "A group that nobody has named is listed only with at least this many photos (smaller groups are only asked about in Face training)." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of people
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Person" }
+                  next_cursor: { type: string }
+        "503":
+          description: Face recognition is not set up on this server (the models are missing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /people/status:
+    get:
+      tags: [people]
+      summary: Whether face recognition is on, and how far the reading of the photos has come
+      description: The numbers are about the folders that the user may read, and nothing else.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PeopleStatus" }
+  /people/{personId}:
+    get:
+      tags: [people]
+      summary: One person
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /people/{personId}/photos:
+    get:
+      tags: [people]
+      summary: The photos of a person that the user may read, newest first
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of photos (the same objects as in /photos)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Photo" }
+                  next_cursor: { type: string }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /people/training/next:
+    get:
+      tags: [people]
+      summary: Groups of faces that nobody has named, to ask the user about (Face training)
+      description: |
+        The biggest group first, so one answer names the most faces. Each item has up to five of its faces (their pictures
+        are at /faces/{faceId}/crop) and the named people that the group looks like. Only people that the user can see are
+        suggested. A group that was skipped is left out for a day.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 20, default: 5 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/TrainingItem" }
+  /people/{personId}/name:
+    post:
+      tags: [people]
+      summary: Give a person (or a group of faces) a name
+      description: |
+        If another person that the user can see already has the same name (capital letters do not count), the two become one
+        and `merged_into` says which. The faces that were shown to the user are confirmed and become what the person looks like
+        to the program; the groups that look like the person are joined with it. Anyone who may read a photo of the person may do this.
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Named
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [person_id]
+                properties:
+                  person_id: { type: string, description: "The person that now has the name." }
+                  merged_into: { type: string }
+        "400":
+          description: The name is not valid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /people/{personId}/merge:
+    post:
+      tags: [people]
+      summary: Say that this person is the same as another (the faces go to the other, which keeps its name)
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [into]
+              properties:
+                into: { type: string }
+      responses:
+        "200":
+          description: Merged
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The two are kept apart by the folder settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /people/{personId}/reject:
+    post:
+      tags: [people]
+      summary: Say that a group of faces is not the given person (it is not suggested or joined with that person again)
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [person_id]
+              properties:
+                person_id: { type: string }
+      responses:
+        "200":
+          description: Remembered
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /people/{personId}/skip:
+    post:
+      tags: [people]
+      summary: Leave a group of faces alone for a day (the user does not know who it is)
+      parameters:
+        - { name: personId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Skipped
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /faces/{faceId}/crop:
+    get:
+      tags: [people]
+      summary: The small picture of a face (192 x 192 pixels, JPEG)
+      description: Only for faces in photos that the user may read; for others the answer is 404.
+      parameters:
+        - { name: faceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Image
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /faces/{faceId}/unassign:
+    post:
+      tags: [people]
+      summary: Say that a face is not the person it is placed in
+      description: The face leaves the person and is placed again, in the most alike other person or in a group of its own. It is never put back in the person that it left.
+      parameters:
+        - { name: faceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Done
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /faces/{faceId}/ignore:
+    post:
+      tags: [people]
+      summary: Say that this is not a face (or not to look at it)
+      parameters:
+        - { name: faceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Done
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /admin/people:
+    get:
+      tags: [people]
+      summary: Face recognition settings (administrators only)
+      description: Face recognition is off until an administrator switches it on, because faces are biometric data. Folders that are off are not read for faces.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPeople" }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [people]
+      summary: Switch face recognition on or off, pause it, and choose the mode of each folder (administrators only)
+      description: |
+        Everything that is sent is changed, the rest is left as it is. Changing the mode of a folder starts over for that folder:
+        what was found in it is removed and found again. `global` puts the faces of the folder among all the other global folders
+        (one person is one person in all of them); `folder` keeps the people of the folder to the folder; `off` removes
+        what was found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                paused: { type: boolean }
+                all_folders: { type: string, enum: [global, folder, "off"], description: "The same mode for every attached folder." }
+                folders:
+                  type: array
+                  items:
+                    type: object
+                    required: [folder_id, mode]
+                    properties:
+                      folder_id: { type: string }
+                      mode: { type: string, enum: [global, folder, "off"] }
+      responses:
+        "200":
+          description: The settings after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPeople" }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/people/data:
+    delete:
+      tags: [people]
+      summary: Remove every face, person, name and answer, and the small pictures of faces (administrators only)
+      description: The settings stay, so the photos are read again if face recognition is on.
+      responses:
+        "204": { description: Removed }
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   securitySchemes:
     dsmSession:
@@ -789,6 +1080,65 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Person:
+      type: object
+      description: A person, or a group of faces that nobody has named yet (then `name` is null). The counts are those of the folders the user may read.
+      required: [id, name, faces, photos, cover_face_id]
+      properties:
+        id: { type: string }
+        name: { type: string, nullable: true }
+        faces: { type: integer }
+        photos: { type: integer }
+        cover_face_id: { type: string, nullable: true, description: "A face to show for the person, which the user may see." }
+    TrainingItem:
+      type: object
+      required: [person_id, face_ids, faces, photos, suggestions]
+      properties:
+        person_id: { type: string, description: "The group of faces that is asked about." }
+        face_ids:
+          type: array
+          description: Up to five faces of the group, the clearest first.
+          items: { type: string }
+        faces: { type: integer }
+        photos: { type: integer }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [person_id, name, similarity]
+            properties:
+              person_id: { type: string }
+              name: { type: string }
+              similarity: { type: number, description: "0 to 1, how alike the group and the person are." }
+    PeopleStatus:
+      type: object
+      required: [enabled, state, photos_total, photos_done, faces, photos_with_faces, can_set_up]
+      properties:
+        enabled: { type: boolean }
+        state: { type: string, enum: [off, paused, working, idle] }
+        photos_total: { type: integer, description: "Photos that can be read for faces, in the folders that the user may read and that are on." }
+        photos_done: { type: integer }
+        faces: { type: integer }
+        photos_with_faces: { type: integer }
+        can_set_up: { type: boolean, description: "The user is an administrator and may use /admin/people." }
+    AdminPeople:
+      type: object
+      required: [enabled, paused, state, folders]
+      properties:
+        enabled: { type: boolean }
+        paused: { type: boolean }
+        state: { type: string, enum: [off, paused, working, idle] }
+        folders:
+          type: array
+          items:
+            type: object
+            required: [folder_id, name, mode, photos_total, photos_done]
+            properties:
+              folder_id: { type: string }
+              name: { type: string }
+              mode: { type: string, enum: [off, global, folder] }
+              photos_total: { type: integer }
+              photos_done: { type: integer }
     Error:
       type: object
       required: [error]

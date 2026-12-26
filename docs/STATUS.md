@@ -25,6 +25,7 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 | A reading saves what it finds as it goes, and says how far it has come (`reading: true` on a folder until its first reading is done) | Done, with tests, so photos can be listed while a big folder is read for the first time. Not tried on the NAS: the owner's index is already whole |
 | Next for the server | Thumbnails take about a second each the first time (12 MP JPEG), so they should be made ahead of time. The first reading itself could read several files at a time |
 | Sharing: links with lifetime, password, one-time download and a page with downloads; shares with users of the same group; the Share right | Built and tested against fakes. Not tried on a real NAS. Links work on the home network only |
+| People and Face training, the server (R47) | Built and tested with made-up faces (CI also checks the two real models against ONNX Runtime and the package for the models). A pure Go runner for the two face models (`internal/onnx`), the face pipeline (`internal/facecv`, compared with OpenCV on public domain portraits on the developer's machine), people, answers and learning (`internal/people`), and the API (`/people`, `/faces`, `/admin/people`). Off until an administrator switches it on. Not tried on the NAS: the speed of the first pass over a big library is not known, see `PEOPLE-AND-FACE-TRAINING-ANALYSIS-AND-DESIGN.md` |
 | Recycle bin, Public folder | Not started |
 
 ## Mobile app (`app/`)
@@ -44,4 +45,4 @@ What exists, what is checked, and what is next. Updated 2026-12-26. The server p
 
 ## Not started
 
-Face recognition, bulk renaming with log and rollback, writing a place into the photo files (not wanted until the owner says so), adding the photos of a place to a folder, widgets. The full list of requirements is kept by the owner; the decisions made without asking are in `OPEN-DECISIONS.md`.
+Bulk renaming with log and rollback, writing a place into the photo files (not wanted until the owner says so), adding the photos of a place to a folder, widgets, faces in HEIC photos (they cannot be decoded yet). The full list of requirements is kept by the owner; the decisions made without asking are in `OPEN-DECISIONS.md`.
