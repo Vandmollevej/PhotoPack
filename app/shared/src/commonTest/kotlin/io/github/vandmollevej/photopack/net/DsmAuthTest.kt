@@ -79,6 +79,31 @@ class DsmAuthTest {
     }
 
     @Test
+    fun aPhoneThatMustNotBeRememberedAsksForNoIdAndSendsNone() = runTest {
+        val seen = Seen()
+        val client = mockClient { request ->
+            seen.requests += request
+            respond(loginSuccess(), HttpStatusCode.OK, jsonHeaders())
+        }
+        val auth = DsmAuth(client)
+
+        // With a code: the code is sent, but DSM is not asked for an id of the phone.
+        auth.login(base, "peter", "secret", code = "123456", deviceId = null, deviceName = "PhotoPack", rememberDevice = false)
+        var form = seen.last.form()
+        assertEquals("123456", form["otp_code"])
+        for (field in listOf("enable_device_token", "device_name", "device_id")) assertNull(form[field], field)
+
+        // With an id from an earlier login: it is not sent, so DSM asks for the code.
+        auth.login(base, "peter", "secret", code = null, deviceId = "DEVICE1", deviceName = "PhotoPack", rememberDevice = false)
+        form = seen.last.form()
+        for (field in listOf("otp_code", "enable_device_token", "device_name", "device_id")) assertNull(form[field], field)
+
+        // The default is to remember the phone, as it was before the box existed.
+        auth.login(base, "peter", "secret", code = "123456", deviceId = null, deviceName = "PhotoPack")
+        assertEquals("yes", seen.last.form()["enable_device_token"])
+    }
+
+    @Test
     fun aLoginWithoutTheCsrfTokenStillWorks() = runTest {
         val client = mockClient { respond(loginSuccess(token = null), HttpStatusCode.OK, jsonHeaders()) }
         val result = DsmAuth(client).login(base, "peter", "secret", null, null, "PhotoPack")

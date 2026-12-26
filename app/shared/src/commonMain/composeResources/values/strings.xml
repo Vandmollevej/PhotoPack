@@ -24,6 +24,7 @@
     <string name="login_code">Verification code</string>
     <string name="login_button">Log in</string>
     <string name="login_working">Connecting…</string>
+    <string name="login_remember">Remember me on this device</string>
 
     <string name="problem_server_empty">Enter a QuickConnect ID or an address.</string>
     <string name="problem_server_plain_http">Only secure addresses (https) can be used.</string>
