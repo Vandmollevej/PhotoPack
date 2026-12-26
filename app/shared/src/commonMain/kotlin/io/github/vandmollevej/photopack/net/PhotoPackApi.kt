@@ -120,6 +120,15 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
     /** Where the photos are: how many in each country and each place of it, and from when to when (requirement R61). */
     suspend fun places(): ApiResult<PlacesSummary> = getJson("/places") { parsePlaces(it) }
 
+    /**
+     * Cities found by the beginning of their name, with where they are (requirement R66), the biggest first. The text is looked
+     * up on the NAS, in data inside PhotoPack, and goes nowhere else.
+     */
+    suspend fun cities(text: String, limit: Int = 20): ApiResult<List<CityMatch>> = getJson(
+        "/cities",
+        query = listOf("q" to text, "limit" to limit.toString()),
+    ) { element -> (element as? JsonArray)?.mapNotNull(::parseCity) }
+
     /** The countries that a place can be given in, by name (requirement R66). */
     suspend fun countries(): ApiResult<List<CountryName>> = getJson("/countries") { element ->
         (element as? JsonArray)?.mapNotNull(::parseCountryName)
@@ -127,15 +136,19 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
 
     /**
      * Gives photos a place, takes it away, or gives them back the place of their files (requirement R66). The place is kept by
-     * PhotoPack only: the files are never changed. The server says which photos it changed and which it did not, and names
-     * the change, so that [undoPlaces] can take it back. [country] is a code from [countries], and [place] is optional; both
-     * are only for [PlaceAction.Set].
+     * PhotoPack; the files are only changed when [writeFiles] is asked for (and then only JPEG files, and only with a
+     * [position]): the server then writes the position into them and says which files it could not write. The server says
+     * which photos it changed and which it did not, and names the change, so that [undoPlaces] can take it back, files
+     * included. [country] is a code from [countries] or from [cities], and [place] is optional; they, [position] and
+     * [writeFiles] are only for [PlaceAction.Set].
      */
     suspend fun changePlaces(
         photoIds: List<String>,
         action: PlaceAction,
         country: String? = null,
         place: String? = null,
+        position: PlacePosition? = null,
+        writeFiles: Boolean = false,
     ): ApiResult<PlaceChange> {
         val fields = mutableMapOf<String, JsonElement>(
             "photo_ids" to JsonArray(photoIds.map { JsonPrimitive(it) }),
@@ -144,6 +157,12 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
         if (action == PlaceAction.Set) {
             fields["country"] = JsonPrimitive(country.orEmpty())
             if (!place.isNullOrBlank()) fields["place"] = JsonPrimitive(place.trim())
+            if (position != null) {
+                fields["latitude"] = JsonPrimitive(position.latitude)
+                fields["longitude"] = JsonPrimitive(position.longitude)
+                // Writing the position into the files of the photos needs a position, and is only asked for with one.
+                if (writeFiles) fields["write_files"] = JsonPrimitive(true)
+            }
         }
         return postJson("/geotags", JsonObject(fields).toString()) { parsePlaceChange(it) }
     }

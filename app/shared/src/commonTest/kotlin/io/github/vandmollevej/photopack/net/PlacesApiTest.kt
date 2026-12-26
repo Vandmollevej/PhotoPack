@@ -187,4 +187,74 @@ class PlacesApiTest {
         assertIs<ApiResult.Failed>(api { json("""{"error":"not found"}""", HttpStatusCode.NotFound) }.undoPlaces("b1"))
         assertEquals(ApiResult.Failed(Problem.SessionEnded), api { respond("", HttpStatusCode.Unauthorized) }.undoPlaces("b1"))
     }
+    @Test
+    fun aPositionAndTheWishToWriteTheFilesAreSentTogetherAndTheAnswerSaysWhatWasWritten() = runTest {
+        var request: HttpRequestData? = null
+        val api = api {
+            request = it
+            json("""{"batch_id":"b1","changed":3,"failed":[],"written":2,"not_written":[{"photo_id":"p3","error":"not supported"},{"nope":1}]}""")
+        }
+        val change = assertIs<ApiResult.Ok<PlaceChange>>(
+            api.changePlaces(listOf("p1", "p2", "p3"), PlaceAction.Set, "FR", "Paris", PlacePosition(48.8566, 2.3522), writeFiles = true),
+        ).value
+        assertEquals(PlaceChange("b1", 3, emptyList(), written = 2, notWritten = listOf(FailedPhoto("p3", "not supported"))), change)
+        val sent = checkNotNull(request).sentJson()
+        assertEquals(JsonPrimitive(48.8566), sent["latitude"])
+        assertEquals(JsonPrimitive(2.3522), sent["longitude"])
+        assertEquals(JsonPrimitive(true), sent["write_files"])
+    }
+
+    @Test
+    fun theFilesAreNeverAskedToBeWrittenWithoutAPositionOrForAnythingButAPlaceThatIsGiven() = runTest {
+        val sent = mutableListOf<JsonObject>()
+        val api = api {
+            sent += it.sentJson()
+            json("""{"changed":1,"failed":[]}""")
+        }
+        api.changePlaces(listOf("p"), PlaceAction.Set, "FR", writeFiles = true)
+        api.changePlaces(listOf("p"), PlaceAction.Clear, "FR", position = PlacePosition(1.0, 2.0), writeFiles = true)
+        api.changePlaces(listOf("p"), PlaceAction.Set, "FR", position = PlacePosition(1.0, 2.0))
+        for (body in sent.take(2)) {
+            assertNull(body["write_files"])
+            assertNull(body["latitude"])
+        }
+        assertEquals(JsonPrimitive(1.0), sent[2]["latitude"]) // a position alone is sent, and no file is asked for
+        assertNull(sent[2]["write_files"])
+    }
+
+    @Test
+    fun citiesAreAskedForByTextAndReadWithTheirPosition() = runTest {
+        var request: HttpRequestData? = null
+        val api = api {
+            request = it
+            json(
+                """[{"name":"Paris","country":"FR","country_name":"France","latitude":48.8566,"longitude":2.3522,"population":2138551},
+                    {"name":"Paris","country":"US","latitude":33.66,"longitude":-95.55},
+                    {"country":"DK"},
+                    {"name":"Nowhere","country":"XX","latitude":"north","longitude":1},
+                    7]""",
+            )
+        }
+        val cities = assertIs<ApiResult.Ok<List<CityMatch>>>(api.cities("Par is", limit = 5)).value
+        assertEquals(
+            listOf(
+                CityMatch("Paris", "FR", "France", PlacePosition(48.8566, 2.3522), 2138551L),
+                CityMatch("Paris", "US", "US", PlacePosition(33.66, -95.55), 0L),
+            ),
+            cities,
+        )
+        val seen = checkNotNull(request)
+        assertEquals("/photopack/api/v1/cities", seen.url.encodedPath)
+        assertEquals("Par is", seen.url.parameters["q"])
+        assertEquals("5", seen.url.parameters["limit"])
+        assertEquals("id=SID-ABCD1234", seen.headers[HttpHeaders.Cookie])
+        assertEquals(ApiResult.Failed(Problem.SessionEnded), api { respond("", HttpStatusCode.Unauthorized) }.cities("paris"))
+    }
+
+    @Test
+    fun anUndoSaysHowManyFilesWereGivenBackWhatTheyHad() = runTest {
+        val api = api { json("""{"restored":3,"skipped":0,"files_restored":2,"files_skipped":1}""") }
+        assertEquals(ApiResult.Ok(UndoResult(3, 0, filesRestored = 2, filesSkipped = 1)), api.undoPlaces("b1"))
+    }
+
 }

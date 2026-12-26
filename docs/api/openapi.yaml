@@ -353,8 +353,8 @@ paths:
       tags: [photos]
       summary: Give photos a place, take it away, or give them back what their file says (requirement R66)
       description: |
-        The place is kept in PhotoPack's own index, and the files of the photos are never changed. It takes the right to
-        upload (to write) in the folder of a photo. A photo that the user may not read is answered as if it was not there
+        The place is kept in PhotoPack's own index. The files of the photos are only changed when `write_files` is asked for
+        (see below). It takes the right to upload (to write) in the folder of a photo. A photo that the user may not read is answered as if it was not there
         (`not found`), and one that may be read but not changed is `not allowed`. The answer says how many photos were
         changed and which were not. What was changed is one batch, which can be undone with `POST /geotags/{batchId}/undo`.
       requestBody:

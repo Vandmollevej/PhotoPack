@@ -15,10 +15,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,12 +47,15 @@ import io.github.vandmollevej.photopack.library.GeotagsController
 import io.github.vandmollevej.photopack.library.GeotagsPhase
 import io.github.vandmollevej.photopack.library.GeotagsState
 import io.github.vandmollevej.photopack.library.OpenPlace
+import io.github.vandmollevej.photopack.library.Period
+import io.github.vandmollevej.photopack.library.pickerStart
+import io.github.vandmollevej.photopack.net.CityMatch
 import io.github.vandmollevej.photopack.net.PlaceAction
+import io.github.vandmollevej.photopack.net.PlacePosition
 import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.resources.Res
-import io.github.vandmollevej.photopack.resources.library_retry
 import io.github.vandmollevej.photopack.resources.geotags_all_places
-import io.github.vandmollevej.photopack.resources.geotags_all_years
+import io.github.vandmollevej.photopack.resources.geotags_all_time
 import io.github.vandmollevej.photopack.resources.geotags_cancel
 import io.github.vandmollevej.photopack.resources.geotags_changed_many
 import io.github.vandmollevej.photopack.resources.geotags_changed_one
@@ -58,25 +68,38 @@ import io.github.vandmollevej.photopack.resources.geotags_loading_photos
 import io.github.vandmollevej.photopack.resources.geotags_marked
 import io.github.vandmollevej.photopack.resources.geotags_no_place
 import io.github.vandmollevej.photopack.resources.geotags_not_changed
+import io.github.vandmollevej.photopack.resources.geotags_not_written
+import io.github.vandmollevej.photopack.resources.geotags_no_city
 import io.github.vandmollevej.photopack.resources.geotags_nothing
+import io.github.vandmollevej.photopack.resources.geotags_ok
 import io.github.vandmollevej.photopack.resources.geotags_place_name
 import io.github.vandmollevej.photopack.resources.geotags_remove_place
 import io.github.vandmollevej.photopack.resources.geotags_save
+import io.github.vandmollevej.photopack.resources.geotags_search_city
 import io.github.vandmollevej.photopack.resources.geotags_select_all
 import io.github.vandmollevej.photopack.resources.geotags_set_place
 import io.github.vandmollevej.photopack.resources.geotags_undo
+import io.github.vandmollevej.photopack.resources.geotags_write_files
+import io.github.vandmollevej.photopack.resources.geotags_write_hint
+import io.github.vandmollevej.photopack.resources.geotags_written_many
+import io.github.vandmollevej.photopack.resources.geotags_written_one
+import io.github.vandmollevej.photopack.resources.library_retry
 import io.github.vandmollevej.photopack.resources.menu_geotags
 import io.github.vandmollevej.photopack.theme.PhotoPackColors
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** What the person chose to give the marked photos: a city (with where it is) or a country alone. */
+private class PlaceChoice(val country: String, val place: String, val position: PlacePosition?, val writeFiles: Boolean)
+
 /**
  * Geotags (requirements R61 and R66), opened from the burger menu: the countries that the photos are in, with how many
- * photos are in each, then the photos of one country (or of a place in it, or the ones that have no place) in a year or in
- * every year, which can be marked and given a place, have it taken away, or be given back the place of their file. A change
- * can be undone. The places are made on the NAS from the position in each picture; a place that is given is kept by PhotoPack
- * only, and the files are never changed. All the looks are placeholders made of what the app has (see docs/DESIGN.md).
- * [services] holds the server, the library and the thumbnails.
+ * photos are in each, then the photos of one country (or of a place in it, or the ones that have no place) in a period of
+ * days or in every period, which can be marked and given a place (a city, which has a position, or a country), have it taken
+ * away, or be given back the place of their file. A city's position can be written into the photo files too. A change can be
+ * undone. The places are made on the NAS from the position in each picture. All the looks are placeholders made of what the
+ * app has (see docs/DESIGN.md). [services] holds the server, the library and the thumbnails.
  */
 @Composable
 fun GeotagsScreen(services: AppServices, onBack: () -> Unit) {
@@ -90,27 +113,39 @@ fun GeotagsScreen(services: AppServices, onBack: () -> Unit) {
     val state by controller.state.collectAsState()
     var selection by remember { mutableStateOf(Selection()) }
     var picking by remember { mutableStateOf(false) }
+    var pickingPeriod by remember { mutableStateOf(false) }
 
     ScreenFrame(
         title = Res.string.menu_geotags,
         onBack = {
             when {
                 picking -> picking = false
+                pickingPeriod -> pickingPeriod = false
                 controller.back() -> selection = Selection()
                 else -> onBack()
             }
         },
     ) {
         when {
-            picking -> PlacePicker(
+            picking -> PlaceChooser(
                 state = state,
-                onLoad = controller::loadCountries,
-                onSave = { country, place ->
-                    controller.change(selection.ids.toList(), PlaceAction.Set, country, place)
+                onLoadCountries = controller::loadCountries,
+                onSearch = controller::searchCities,
+                onSave = { choice ->
+                    controller.change(selection.ids.toList(), PlaceAction.Set, choice.country, choice.place, choice.position, choice.writeFiles)
                     selection = Selection()
                     picking = false
                 },
                 onCancel = { picking = false },
+            )
+            pickingPeriod -> PeriodPicker(
+                current = state.period,
+                startAt = pickerStart(state.period, state.open?.first.orEmpty()),
+                onDone = { period ->
+                    controller.choosePeriod(period)
+                    pickingPeriod = false
+                },
+                onCancel = { pickingPeriod = false },
             )
             state.open == null -> PlacesList(state, onOpen = controller::open, onRetry = controller::retry)
             else -> PlaceOfPhotos(
@@ -118,8 +153,8 @@ fun GeotagsScreen(services: AppServices, onBack: () -> Unit) {
                 services = services,
                 selection = selection,
                 onSelectionChange = { selection = it },
-                onChooseYear = controller::chooseYear,
-                onChoosePlace = controller::open,
+                onPickPeriod = { pickingPeriod = true },
+                onChoosePlace = controller::choosePlace,
                 onSetPlace = { picking = true },
                 onClear = {
                     controller.change(selection.ids.toList(), PlaceAction.Clear)
@@ -247,8 +282,8 @@ private fun PlaceOfPhotos(
     services: AppServices,
     selection: Selection,
     onSelectionChange: (Selection) -> Unit,
-    onChooseYear: (Int?) -> Unit,
-    onChoosePlace: (OpenPlace) -> Unit,
+    onPickPeriod: () -> Unit,
+    onChoosePlace: (String?) -> Unit,
     onSetPlace: () -> Unit,
     onClear: () -> Unit,
     onReset: () -> Unit,
@@ -264,16 +299,11 @@ private fun PlaceOfPhotos(
                 color = PhotoPackColors.Brown,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (open.years.isNotEmpty()) {
-                    TextPill(
-                        state.year?.toString() ?: stringResource(Res.string.geotags_all_years),
-                        onClick = { onChooseYear(next(open.years, state.year)) },
-                    )
-                }
+                TextPill(state.period?.text ?: stringResource(Res.string.geotags_all_time), onClick = onPickPeriod)
                 if (cities.isNotEmpty()) {
                     TextPill(
                         open.place ?: stringResource(Res.string.geotags_all_places),
-                        onClick = { onChoosePlace(open.copy(place = next(cities, open.place))) },
+                        onClick = { onChoosePlace(next(cities, open.place)) },
                     )
                 }
             }
@@ -316,6 +346,19 @@ private fun PlaceOfPhotos(
                 if (note.failed > 0) {
                     Text(stringResource(Res.string.geotags_not_changed, note.failed.toString()), color = PhotoPackColors.Brown)
                 }
+                if (note.written > 0) {
+                    Text(
+                        if (note.written == 1) {
+                            stringResource(Res.string.geotags_written_one)
+                        } else {
+                            stringResource(Res.string.geotags_written_many, note.written.toString())
+                        },
+                        color = PhotoPackColors.Brown,
+                    )
+                }
+                if (note.notWritten > 0) {
+                    Text(stringResource(Res.string.geotags_not_written, note.notWritten.toString()), color = PhotoPackColors.Brown)
+                }
                 if (note.batchIds.isNotEmpty()) {
                     PillButton(Res.string.geotags_undo, onUndo, Modifier.fillMaxWidth(), enabled = !state.working)
                 }
@@ -342,36 +385,167 @@ private fun PlaceOfPhotos(
     }
 }
 
-/** The countries to choose from, and a name for the place if wanted. Saving gives the marked photos that place. */
+/**
+ * The platform's date range picker, in the four colours: the person taps the first and the last day. "All time" takes the period
+ * away, and "OK" takes the days that are chosen (one tap is one day).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlacePicker(state: GeotagsState, onLoad: () -> Unit, onSave: (String, String) -> Unit, onCancel: () -> Unit) {
-    LaunchedEffect(Unit) { onLoad() }
-    var chosen by remember { mutableStateOf<String?>(null) }
+private fun PeriodPicker(current: Period?, startAt: Long?, onDone: (Period?) -> Unit, onCancel: () -> Unit) {
+    val picker = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = current?.firstDay,
+        initialSelectedEndDateMillis = current?.lastDay,
+        initialDisplayedMonthMillis = startAt,
+    )
+    val brown = PhotoPackColors.Brown
+    Column(Modifier.fillMaxSize()) {
+        DateRangePicker(
+            state = picker,
+            modifier = Modifier.weight(1f),
+            showModeToggle = false,
+            colors = DatePickerDefaults.colors(
+                containerColor = PhotoPackColors.Cream,
+                titleContentColor = brown,
+                headlineContentColor = brown,
+                weekdayContentColor = brown,
+                subheadContentColor = brown,
+                navigationContentColor = brown,
+                yearContentColor = brown,
+                currentYearContentColor = PhotoPackColors.RoyalBlue,
+                selectedYearContentColor = PhotoPackColors.Cream,
+                selectedYearContainerColor = PhotoPackColors.RoyalBlue,
+                dayContentColor = brown,
+                selectedDayContentColor = PhotoPackColors.Cream,
+                selectedDayContainerColor = PhotoPackColors.RoyalBlue,
+                todayContentColor = PhotoPackColors.RoyalBlue,
+                todayDateBorderColor = PhotoPackColors.RoyalBlue,
+                dayInSelectionRangeContentColor = brown,
+                dayInSelectionRangeContainerColor = PhotoPackColors.Edge,
+                dividerColor = PhotoPackColors.Edge,
+            ),
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(EdgePadding),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PillButton(Res.string.geotags_cancel, onCancel, Modifier.weight(1f))
+            PillButton(Res.string.geotags_all_time, { onDone(null) }, Modifier.weight(1f))
+            PillButton(
+                Res.string.geotags_ok,
+                {
+                    val start = picker.selectedStartDateMillis
+                    val end = picker.selectedEndDateMillis ?: start
+                    if (start != null && end != null) onDone(Period(minOf(start, end), maxOf(start, end)))
+                },
+                Modifier.weight(1f),
+                enabled = picker.selectedStartDateMillis != null,
+            )
+        }
+    }
+}
+
+/**
+ * Where to give the marked photos a place: a city found by its name (it has a position, which can be written into the photo
+ * files too), or a country alone from the list, with a name for the place if wanted.
+ */
+@Composable
+private fun PlaceChooser(
+    state: GeotagsState,
+    onLoadCountries: () -> Unit,
+    onSearch: (String) -> Unit,
+    onSave: (PlaceChoice) -> Unit,
+    onCancel: () -> Unit,
+) {
+    LaunchedEffect(Unit) { onLoadCountries() }
+    var query by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf<CityMatch?>(null) }
+    var country by remember { mutableStateOf<String?>(null) }
     var place by remember { mutableStateOf("") }
+    var writeFiles by remember { mutableStateOf(true) }
+    // The search starts when the person has stopped typing for a moment.
+    LaunchedEffect(query) {
+        delay(300)
+        onLoadCountries() // asks again if the countries could not be read
+        onSearch(query)
+    }
+    val searching = query.trim().length >= 2
     Column(
         Modifier.fillMaxSize().padding(horizontal = EdgePadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(Res.string.geotags_choose_country), color = PhotoPackColors.Brown)
+        GeotagsField(query, Res.string.geotags_search_city) { query = it }
         when {
-            state.countries.isNotEmpty() -> LazyColumn(Modifier.weight(1f)) {
-                items(state.countries, key = { it.code }) { country ->
+            // What could not be read is said, and typing again asks again.
+            state.lookupProblem != null -> Box(Modifier.weight(1f)) {
+                Text(stringResource(state.lookupProblem.sentence()), color = PhotoPackColors.Brown)
+            }
+            // The search has answered for the text that is typed, and no city has such a name.
+            searching && state.cities.isEmpty() && state.citiesFor == query.trim() ->
+                Box(Modifier.weight(1f)) { Text(stringResource(Res.string.geotags_no_city), color = PhotoPackColors.Brown) }
+            searching && state.cities.isNotEmpty() -> LazyColumn(Modifier.weight(1f)) {
+                items(state.cities) { found ->
                     Text(
-                        country.name,
-                        color = if (country.code == chosen) PhotoPackColors.RoyalBlue else PhotoPackColors.Brown,
+                        found.name + " · " + found.countryName,
+                        color = if (found == city) PhotoPackColors.RoyalBlue else PhotoPackColors.Brown,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(role = Role.Button) { chosen = country.code }
+                            .clickable(role = Role.Button) {
+                                city = found
+                                country = null
+                            }
                             .padding(vertical = 10.dp),
                     )
                 }
             }
-            state.photosProblem != null -> Box(Modifier.weight(1f)) {
-                Text(stringResource((state.photosProblem).sentence()), color = PhotoPackColors.Brown)
+            searching -> Box(Modifier.weight(1f)) { Text(stringResource(Res.string.geotags_loading), color = PhotoPackColors.Brown) }
+            state.countries.isNotEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(Res.string.geotags_choose_country), color = PhotoPackColors.Brown)
+                LazyColumn(Modifier.weight(1f)) {
+                    items(state.countries, key = { it.code }) { entry ->
+                        Text(
+                            entry.name,
+                            color = if (entry.code == country) PhotoPackColors.RoyalBlue else PhotoPackColors.Brown,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) {
+                                    country = entry.code
+                                    city = null
+                                }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                }
             }
             else -> Box(Modifier.weight(1f)) { Text(stringResource(Res.string.geotags_loading), color = PhotoPackColors.Brown) }
         }
-        PlaceField(place) { place = it }
+        // What is chosen stays in view when the list above changes with the text.
+        val chosen = city?.let { it.name + " · " + it.countryName } ?: state.countries.firstOrNull { it.code == country }?.name
+        if (chosen != null) {
+            Text(chosen, color = PhotoPackColors.RoyalBlue)
+        }
+        if (country != null) {
+            GeotagsField(place, Res.string.geotags_place_name) { place = it }
+        }
+        if (city != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = writeFiles, role = Role.Checkbox, onValueChange = { writeFiles = it }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = writeFiles,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = PhotoPackColors.RoyalBlue,
+                        uncheckedColor = PhotoPackColors.Edge,
+                        checkmarkColor = PhotoPackColors.Cream,
+                    ),
+                )
+                Text(stringResource(Res.string.geotags_write_files), color = PhotoPackColors.Brown)
+            }
+            Text(stringResource(Res.string.geotags_write_hint), color = PhotoPackColors.Brown)
+        }
         Row(
             Modifier.fillMaxWidth().padding(bottom = EdgePadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -379,9 +553,16 @@ private fun PlacePicker(state: GeotagsState, onLoad: () -> Unit, onSave: (String
             PillButton(Res.string.geotags_cancel, onCancel, Modifier.weight(1f))
             PillButton(
                 Res.string.geotags_save,
-                { chosen?.let { onSave(it, place) } },
+                {
+                    val chosenCity = city
+                    val chosenCountry = country
+                    when {
+                        chosenCity != null -> onSave(PlaceChoice(chosenCity.country, chosenCity.name, chosenCity.position, writeFiles))
+                        chosenCountry != null -> onSave(PlaceChoice(chosenCountry, place, null, false))
+                    }
+                },
                 Modifier.weight(1f),
-                enabled = chosen != null,
+                enabled = city != null || country != null,
             )
         }
     }
@@ -389,12 +570,12 @@ private fun PlacePicker(state: GeotagsState, onLoad: () -> Unit, onSave: (String
 
 /** The platform's text field in the four colours, as the login screen has them. */
 @Composable
-private fun PlaceField(value: String, onValueChange: (String) -> Unit) {
+private fun GeotagsField(value: String, label: StringResource, onValueChange: (String) -> Unit) {
     val brown = PhotoPackColors.Brown
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(stringResource(Res.string.geotags_place_name)) },
+        label = { Text(stringResource(label)) },
         singleLine = true,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = brown,

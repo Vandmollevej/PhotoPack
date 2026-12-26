@@ -2,6 +2,7 @@ package io.github.vandmollevej.photopack.library
 
 import io.github.vandmollevej.photopack.net.PhotoPackApi
 import io.github.vandmollevej.photopack.net.PlaceAction
+import io.github.vandmollevej.photopack.net.PlacePosition
 import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.net.Session
 import io.github.vandmollevej.photopack.net.jsonHeaders
@@ -48,7 +49,7 @@ class GeotagsControllerTest {
             val p = request.url.parameters
             val label = buildString {
                 append(request.method.value).append(' ').append(path)
-                for (name in listOf("country", "place", "no_place", "from", "to", "cursor")) {
+                for (name in listOf("country", "place", "no_place", "from", "to", "cursor", "q")) {
                     p[name]?.let { append(' ').append(name).append('=').append(it) }
                 }
             }
@@ -66,6 +67,11 @@ class GeotagsControllerTest {
                     jsonHeaders(),
                 )
                 path == "/countries" -> respond("""[{"code":"DK","name":"Denmark"},{"code":"FR","name":"France"}]""", HttpStatusCode.OK, jsonHeaders())
+                path == "/cities" -> respond(
+                    """[{"name":"Paris","country":"FR","country_name":"France","latitude":48.8566,"longitude":2.3522,"population":2138551}]""",
+                    HttpStatusCode.OK,
+                    jsonHeaders(),
+                )
                 path == "/photos" -> when {
                     p["from"] != null -> respond("""{"items":[${photo("y1", 5)}]}""", HttpStatusCode.OK, jsonHeaders())
                     p["no_place"] == "true" -> respond("""{"items":[${photo("n1", 3)},${photo("n2", 2)}]}""", HttpStatusCode.OK, jsonHeaders())
@@ -146,11 +152,10 @@ class GeotagsControllerTest {
         val state = photosOf(c)
         assertEquals(listOf("p1", "p2", "p3"), state.photos.map { it.id })
         assertEquals(denmark, state.open)
-        assertNull(state.year)
+        assertNull(state.period)
         assertEquals(GeotagsPhase.Ready, state.photosPhase)
         assertTrue("GET /photos country=DK" in server.requests)
         assertTrue("GET /photos country=DK cursor=c1" in server.requests)
-        assertEquals(listOf(2021, 2020, 2019), denmark.years)
     }
 
     @Test
@@ -162,7 +167,6 @@ class GeotagsControllerTest {
         c.open(noPlace)
         assertEquals(listOf("n1", "n2"), photosOf(c).photos.map { it.id })
         assertTrue("GET /photos no_place=true" in server.requests)
-        assertEquals(listOf(2018), noPlace.years)
     }
 
     @Test
@@ -177,7 +181,7 @@ class GeotagsControllerTest {
     }
 
     @Test
-    fun aYearNarrowsThePhotosAndEveryYearBringsThemBack() = runTest {
+    fun aPeriodNarrowsThePhotosAndEveryPeriodBringsThemBack() = runTest {
         val server = Server()
         val c = controller(server)
         c.start()
@@ -185,27 +189,28 @@ class GeotagsControllerTest {
         c.open(denmark)
         photosOf(c)
 
-        c.chooseYear(2020)
-        val narrowed = until(c) { it.year == 2020 && it.photosComplete }
+        val year2020 = Period(1_577_836_800_000L, 1_609_372_800_000L) // 2020-01-01 to 2020-12-31, both days included
+        c.choosePeriod(year2020)
+        val narrowed = until(c) { it.period == year2020 && it.photosComplete }
         assertEquals(listOf("y1"), narrowed.photos.map { it.id })
         assertTrue("GET /photos country=DK from=2020-01-01T00:00:00Z to=2021-01-01T00:00:00Z" in server.requests)
 
-        c.chooseYear(null)
-        val all = until(c) { it.year == null && it.photosComplete }
+        c.choosePeriod(null)
+        val all = until(c) { it.period == null && it.photosComplete }
         assertEquals(listOf("p1", "p2", "p3"), all.photos.map { it.id })
     }
 
     @Test
-    fun aYearBeforeTheYear1000IsWrittenWithFourDigits() = runTest {
-        val server = Server()
-        val c = controller(server)
-        c.start()
-        listed(c)
-        c.open(denmark)
-        photosOf(c)
-        c.chooseYear(999)
-        until(c) { it.year == 999 && it.photosComplete }
-        assertTrue("GET /photos country=DK from=0999-01-01T00:00:00Z to=1000-01-01T00:00:00Z" in server.requests)
+    fun aPeriodIsWrittenAsDaysAndAsTheMomentsThatBoundIt() {
+        assertEquals("1970-01-01", dateText(0))
+        assertEquals("2020-02-29", dateText(1_582_934_400_000L)) // a leap day
+        val one = Period(1_582_934_400_000L, 1_582_934_400_000L)
+        assertEquals("2020-02-29", one.text)
+        assertEquals("2020-02-29T00:00:00Z", one.from)
+        assertEquals("2020-03-01T00:00:00Z", one.to) // the first moment after the last day
+        val many = Period(1_577_836_800_000L, 1_609_372_800_000L)
+        assertEquals("2020-01-01 – 2020-12-31", many.text)
+        assertEquals("2021-01-01T00:00:00Z", many.to)
     }
 
     @Test
@@ -374,5 +379,139 @@ class GeotagsControllerTest {
         runCurrent()
         assertTrue(server.requests.isEmpty())
         assertNull(c.state.value.change)
+    }
+    @Test
+    fun citiesAreLookedForByTheirNameAndAShortTextClearsThem() = runTest {
+        val server = Server()
+        val c = controller(server)
+        c.searchCities("par")
+        val found = until(c) { it.cities.isNotEmpty() }
+        assertEquals(listOf("Paris"), found.cities.map { it.name })
+        assertEquals("par", found.citiesFor)
+        assertEquals("France", found.cities[0].countryName)
+        assertEquals(48.8566, found.cities[0].position.latitude)
+        assertTrue("GET /cities q=par" in server.requests)
+        c.searchCities(" p ")
+        runCurrent()
+        assertTrue(c.state.value.cities.isEmpty())
+        assertEquals("", c.state.value.citiesFor)
+        assertEquals(1, server.requests.count { it.startsWith("GET /cities") }) // a short text is not asked for
+    }
+
+    @Test
+    fun aPositionAndTheWishToWriteTheFilesAreSentAndWhatCameBackIsKept() = runTest {
+        val server = Server().apply {
+            changeAnswer = """{"batch_id":"b1","changed":2,"failed":[],"written":1,"not_written":[{"photo_id":"n2","error":"not supported"}]}"""
+        }
+        val c = controller(server)
+        c.start()
+        listed(c)
+        c.open(noPlace)
+        photosOf(c)
+        c.change(listOf("n1", "n2"), PlaceAction.Set, "FR", "Paris", PlacePosition(48.8566, 2.3522), writeFiles = true)
+        val state = until(c) { it.change != null && !it.working }
+        assertEquals(ChangeNote(listOf("b1"), 2, 0, PlaceAction.Set, written = 1, notWritten = 1), state.change)
+        val sent = server.bodies.single()
+        assertEquals(JsonPrimitive(48.8566), sent["latitude"])
+        assertEquals(JsonPrimitive(2.3522), sent["longitude"])
+        assertEquals(JsonPrimitive(true), sent["write_files"])
+    }
+
+    @Test
+    fun theFilesAreOnlyAskedToBeWrittenWithAPositionAndInPiecesOfFiveHundred() = runTest {
+        val server = Server()
+        val c = controller(server)
+        c.start()
+        listed(c)
+        c.open(noPlace)
+        photosOf(c)
+        val many = (0 until 1_201).map { "p$it" }
+        c.change(many, PlaceAction.Set, "FR", "Paris", PlacePosition(48.8566, 2.3522), writeFiles = true)
+        until(c) { it.change != null && !it.working }
+        assertEquals(3, server.requests.count { it == "POST /geotags" })
+        assertEquals(listOf(500, 500, 201), server.bodies.map { (it["photo_ids"] as JsonArray).size })
+
+        // Without a position there is nothing to write: the wish is not sent, and the photos go in one piece.
+        server.bodies.clear()
+        c.change(many, PlaceAction.Set, "FR", writeFiles = true)
+        until(c) { it.change != null && !it.working && server.bodies.isNotEmpty() }
+        assertEquals(1, server.bodies.size)
+        assertNull(server.bodies[0]["write_files"])
+        assertNull(server.bodies[0]["latitude"])
+    }
+
+    @Test
+    fun aPlaceOfTheCountryNarrowsThePhotosAndKeepsThePeriod() = runTest {
+        val server = Server()
+        val c = controller(server)
+        c.start()
+        listed(c)
+        c.open(denmark)
+        photosOf(c)
+        val year2020 = Period(1_577_836_800_000L, 1_609_372_800_000L)
+        c.choosePeriod(year2020)
+        until(c) { it.period == year2020 && it.photosComplete }
+
+        c.choosePlace("Copenhagen")
+        val narrowed = until(c) { it.open?.place == "Copenhagen" && it.photosComplete }
+        assertEquals(year2020, narrowed.period)
+        assertTrue("GET /photos country=DK place=Copenhagen from=2020-01-01T00:00:00Z to=2021-01-01T00:00:00Z" in server.requests)
+
+        c.choosePlace(null)
+        val wide = until(c) { it.open?.place == null && it.photosComplete }
+        assertEquals(year2020, wide.period)
+        assertEquals("Denmark", wide.open?.name)
+    }
+
+    @Test
+    fun theGroupWithNoPlaceHasNoPlacesToChooseFrom() = runTest {
+        val server = Server()
+        val c = controller(server)
+        c.start()
+        listed(c)
+        c.open(noPlace)
+        photosOf(c)
+        server.requests.clear()
+        c.choosePlace("Copenhagen")
+        runCurrent()
+        assertNull(c.state.value.open?.place)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
+    fun aSearchThatCannotBeAnsweredIsSaidAndAskingAgainClearsIt() = runTest {
+        val server = Server().apply { status["GET /cities"] = 500 }
+        val c = controller(server)
+        c.searchCities("par")
+        assertEquals(Problem.ServerFailed, until(c) { it.lookupProblem != null }.lookupProblem)
+        assertTrue(c.state.value.cities.isEmpty())
+        assertEquals(GeotagsPhase.Ready, c.state.value.photosPhase) // the photos are not what failed
+
+        server.status.remove("GET /cities")
+        c.searchCities("pari")
+        val found = until(c) { it.cities.isNotEmpty() }
+        assertNull(found.lookupProblem)
+        assertEquals("pari", found.citiesFor)
+    }
+
+    @Test
+    fun aLoginThatDsmHasEndedDuringALookupLogsInAgain() = runTest {
+        val server = Server().apply { status["GET /cities"] = 401 }
+        var ended = 0
+        val c = controller(server) { ended++ }
+        c.searchCities("par")
+        until(c) { it.lookupProblem == Problem.SessionEnded }
+        assertEquals(1, ended)
+    }
+
+    @Test
+    fun theDatePickerBeginsAtThePeriodOrAtTheOldestPhotoAndNeverAtAYearItCannotShow() {
+        val year2020 = Period(1_577_836_800_000L, 1_609_372_800_000L)
+        assertEquals(1_577_836_800_000L, pickerStart(year2020, "2019-03-01T10:00:00Z")) // the period that is chosen wins
+        assertEquals(1_551_434_400_000L, pickerStart(null, "2019-03-01T10:00:00Z"))
+        assertNull(pickerStart(null, "0001-01-01T00:00:00Z")) // a photo with a wrong date: the picker begins at today
+        assertNull(pickerStart(null, "2150-01-01T00:00:00Z"))
+        assertNull(pickerStart(null, "not a time"))
+        assertNull(pickerStart(null, ""))
     }
 }

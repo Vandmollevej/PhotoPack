@@ -3,6 +3,9 @@ package io.github.vandmollevej.photopack.net
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 
 // What PhotoPack says about where the photos are (requirements R61 and R66). The server makes the places on the NAS from the
 // position in each picture, so the app only shows them.
@@ -46,10 +49,34 @@ enum class PlaceAction(val wire: String) {
 /** A photo whose place was not changed, and why (the server's word: "not found" or "not allowed"). */
 data class FailedPhoto(val photoId: String, val reason: String)
 
-/** The answer to a change of places. [batchId] names the change, so that it can be undone; it is null when nothing changed. */
-data class PlaceChange(val batchId: String?, val changed: Int, val failed: List<FailedPhoto>)
+/**
+ * The answer to a change of places. [batchId] names the change, so that it can be undone; it is null when nothing changed.
+ * [written] is how many photo files got the position (when it was asked for), and [notWritten] lists the photos whose files did
+ * not, with the server's word for why ("not supported", "no write access", "too big", "file changed", "switched off"): their
+ * place is changed all the same.
+ */
+data class PlaceChange(
+    val batchId: String?,
+    val changed: Int,
+    val failed: List<FailedPhoto>,
+    val written: Int = 0,
+    val notWritten: List<FailedPhoto> = emptyList(),
+)
 
-data class UndoResult(val restored: Int, val skipped: Int)
+/** What an undo did: [restored] photos got their place back, and [filesRestored] files were given back what they had. */
+data class UndoResult(val restored: Int, val skipped: Int, val filesRestored: Int = 0, val filesSkipped: Int = 0)
+
+/** A place on the earth, in degrees: north and east are positive. */
+data class PlacePosition(val latitude: Double, val longitude: Double)
+
+/** A city that was found by its name, with where it is. */
+data class CityMatch(
+    val name: String,
+    val country: String,
+    val countryName: String,
+    val position: PlacePosition,
+    val population: Long,
+)
 
 /**
  * Which photos a list is asked for: the ones in a country (and a place in it), or the ones with no place, in a period. The
@@ -102,17 +129,44 @@ internal fun parseCountryName(element: JsonElement): CountryName? {
     return CountryName(code, o["name"].asText() ?: code)
 }
 
+internal fun parseFailed(element: JsonElement?): List<FailedPhoto> = (element as? JsonArray).orEmpty().mapNotNull { f ->
+    val fo = f as? JsonObject ?: return@mapNotNull null
+    FailedPhoto(fo["photo_id"].asText() ?: return@mapNotNull null, fo["error"].asText().orEmpty())
+}
+
 internal fun parsePlaceChange(element: JsonElement): PlaceChange? {
     val o = element as? JsonObject ?: return null
     val changed = o["changed"].asInt() ?: return null
-    val failed = (o["failed"] as? JsonArray).orEmpty().mapNotNull { f ->
-        val fo = f as? JsonObject ?: return@mapNotNull null
-        FailedPhoto(fo["photo_id"].asText() ?: return@mapNotNull null, fo["error"].asText().orEmpty())
-    }
-    return PlaceChange(o["batch_id"].asText()?.takeIf { it.isNotEmpty() }, changed, failed)
+    return PlaceChange(
+        batchId = o["batch_id"].asText()?.takeIf { it.isNotEmpty() },
+        changed = changed,
+        failed = parseFailed(o["failed"]),
+        written = o["written"].asInt() ?: 0,
+        notWritten = parseFailed(o["not_written"]),
+    )
+}
+
+internal fun parseCity(element: JsonElement): CityMatch? {
+    val o = element as? JsonObject ?: return null
+    val name = o["name"].asText() ?: return null
+    val country = o["country"].asText() ?: return null
+    val lat = (o["latitude"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    val lon = (o["longitude"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    return CityMatch(
+        name = name,
+        country = country,
+        countryName = o["country_name"].asText() ?: country,
+        position = PlacePosition(lat, lon),
+        population = (o["population"] as? JsonPrimitive)?.longOrNull ?: 0L,
+    )
 }
 
 internal fun parseUndoResult(element: JsonElement): UndoResult? {
     val o = element as? JsonObject ?: return null
-    return UndoResult(o["restored"].asInt() ?: return null, o["skipped"].asInt() ?: 0)
+    return UndoResult(
+        o["restored"].asInt() ?: return null,
+        o["skipped"].asInt() ?: 0,
+        o["files_restored"].asInt() ?: 0,
+        o["files_skipped"].asInt() ?: 0,
+    )
 }
