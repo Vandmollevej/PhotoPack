@@ -298,6 +298,102 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "404":
           $ref: "#/components/responses/NotFound"
+  /countries:
+    get:
+      tags: [photos]
+      summary: The countries that a place can be given in, by name
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [code, name]
+                  properties:
+                    code: { type: string, description: ISO 3166-1 alpha-2 code. }
+                    name: { type: string, description: The name of the country, in English. }
+  /geotags:
+    post:
+      tags: [photos]
+      summary: Give photos a place, take it away, or give them back what their file says (requirement R66)
+      description: |
+        The place is kept in PhotoPack's own index, and the files of the photos are never changed. It takes the right to
+        upload (to write) in the folder of a photo. A photo that the user may not read is answered as if it was not there
+        (`not found`), and one that may be read but not changed is `not allowed`. The answer says how many photos were
+        changed and which were not. What was changed is one batch, which can be undone with `POST /geotags/{batchId}/undo`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photo_ids, action]
+              properties:
+                photo_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  items: { type: string }
+                action:
+                  type: string
+                  enum: [set, clear, reset]
+                  description: "set gives the photos a country (and a place in it), clear says that they have no place, whatever their files say, and reset gives them back what their files say."
+                country: { type: string, description: "For set: an ISO 3166-1 alpha-2 code from GET /countries." }
+                place: { type: string, maxLength: 100, description: "For set: the name of a place in the country, for example a city. Optional." }
+      responses:
+        "200":
+          description: Done for the photos that could be changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changed, failed]
+                properties:
+                  batch_id: { type: string, description: Names the change, so that it can be undone. Absent when no photo was changed. }
+                  changed: { type: integer }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      required: [photo_id, error]
+                      properties:
+                        photo_id: { type: string }
+                        error: { type: string, enum: [not found, not allowed] }
+        "400":
+          description: The request is not valid (no photos, too many, an unknown action or country, a place that is not a name)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /geotags/{batchId}/undo:
+    post:
+      tags: [photos]
+      summary: Take back a change of places that the user made
+      description: |
+        Each photo that still has the place the change gave it, and that the user may still change, gets back what it had
+        before. A photo that was changed again since is left as it is (`skipped`). A change is undone once.
+      parameters:
+        - { name: batchId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored, skipped]
+                properties:
+                  restored: { type: integer }
+                  skipped: { type: integer }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: This change has been undone already
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /photos/{photoId}:
     get:
       tags: [photos]

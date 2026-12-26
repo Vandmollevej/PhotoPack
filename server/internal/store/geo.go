@@ -23,11 +23,53 @@ CREATE TABLE IF NOT EXISTS photo_geo(
 );
 CREATE INDEX IF NOT EXISTS photo_geo_country ON photo_geo(country, place);
 
--- photo_place is where each photo is, as PhotoPack says it. Everything that lists photos by place reads it, and nothing
--- else, so that what decides the place is in one spot. The view is made again each time the index is opened.
+-- A place that a person gave a photo, in place of what its file says (the file itself is never touched). kind is 'set' (the
+-- country and the place of the row) or 'none' (the photo has no place). It has no foreign key to the photos: a photo that is
+-- missing from the index for a while (a folder that could not be read) must still have its place when it is back.
+CREATE TABLE IF NOT EXISTS geotag_override(
+  photo_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('set', 'none')),
+  country TEXT,
+  place TEXT,
+  batch_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  set_at INTEGER NOT NULL
+);
+-- Every change of places is a batch, with what each photo had before, so that it can be undone.
+CREATE TABLE IF NOT EXISTS geotag_batch(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  country TEXT,
+  place TEXT,
+  undone INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS geotag_batch_item(
+  batch_id TEXT NOT NULL REFERENCES geotag_batch(id) ON DELETE CASCADE,
+  photo_id TEXT NOT NULL,
+  before_kind TEXT,
+  before_country TEXT,
+  before_place TEXT,
+  before_batch_id TEXT,
+  PRIMARY KEY(batch_id, photo_id)
+);
+
+-- photo_place is where each photo is, as PhotoPack says it: what a person gave it, or else what its file says. Everything
+-- that lists photos by place reads it, and nothing else, so that what decides the place is in one spot. A photo that was
+-- given a place has no position here (the position of the file may be somewhere else). The view is made again each time the
+-- index is opened.
 DROP VIEW IF EXISTS photo_place;
 CREATE VIEW photo_place AS
-SELECT photo_id, country, place, lat, lon FROM photo_geo;
+SELECT o.photo_id AS photo_id,
+       CASE o.kind WHEN 'set' THEN o.country END AS country,
+       CASE o.kind WHEN 'set' THEN o.place END AS place,
+       NULL AS lat, NULL AS lon
+FROM geotag_override o
+UNION ALL
+SELECT g.photo_id, g.country, g.place, g.lat, g.lon
+FROM photo_geo g
+WHERE NOT EXISTS (SELECT 1 FROM geotag_override o WHERE o.photo_id = g.photo_id);
 `
 
 // Position is where a photo was taken, as its file says, in degrees (north and east are positive).
