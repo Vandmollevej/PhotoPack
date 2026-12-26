@@ -64,7 +64,7 @@ Start the workflow as shown at the top. The build number is the run number of th
 
 Features that read the camera, the photo library or the location need usage descriptions in the app (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, ...). Add them when those features are built, or the upload is refused.
 
-The app icon is a placeholder drawn in the four colours (see `DESIGN.md`). Android has no release workflow yet: the CI artifact `photopack-android-debug` is a debug app.
+The app icon is the PhotoPack logo on cream (see `DESIGN.md`). Android has no release workflow yet: the CI artifact `photopack-android-debug` is a debug app.
 
 ## First upload
 

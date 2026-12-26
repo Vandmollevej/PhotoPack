@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/photopack-logo.png" alt="PhotoPack logo: a stack of photos in a leather band" width="160">
+</p>
+
 # PhotoPack
 
 PhotoPack er lavet, fordi Synology Photos stinker og er fuldkommen rådden.

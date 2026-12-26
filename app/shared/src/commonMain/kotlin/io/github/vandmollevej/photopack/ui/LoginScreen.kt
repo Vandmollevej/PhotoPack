@@ -76,6 +76,7 @@ fun LoginScreen(state: LoginUiState, onChange: (LoginForm) -> Unit, onSubmit: ()
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            PhotoPackLogo(Modifier.align(Alignment.CenterHorizontally))
             LoginField(
                 value = form.server,
                 onValueChange = { onChange(form.copy(server = it)) },
