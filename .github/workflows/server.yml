@@ -23,13 +23,13 @@ jobs:
         with:
           go-version-file: server/go.mod
 
-      # The two face models are not in git (server/models/README.md). The tests that need them run when
-      # PHOTOPACK_MODELS says where they are, and the .spk gets them under share/models.
+      # The two face models are not in git (server/models/README.md), and not in the .spk either (it must stay under 10 MB: the
+      # server fetches them when face recognition is switched on). The tests that need them run when PHOTOPACK_MODELS says where they are.
       - name: Keep the face models between runs
         uses: actions/cache@v4
         with:
           path: build/models
-          key: face-models-${{ hashFiles('server/models/SHA256SUMS') }}
+          key: face-models-${{ hashFiles('server/models/SHA256SUMS', 'server/models/fetch-models.sh') }}
 
       - name: Fetch the face models
         run: sh server/models/fetch-models.sh build/models
@@ -38,6 +38,7 @@ jobs:
         working-directory: server
         env:
           PHOTOPACK_MODELS: ${{ github.workspace }}/build/models
+          PHOTOPACK_NET_TEST: "1" # also fetches the real models from the fixed address, with the code that the NAS uses
         run: |
           go vet ./...
           go test ./...
@@ -52,7 +53,7 @@ jobs:
             -ldflags "-s -w -X github.com/Vandmollevej/PhotoPack/server/internal/version.Version=$VERSION" \
             -o ../build/tree/bin/photopack ./cmd/photopack
           mkdir -p ../build/tree/share/models
-          cp ../build/models/* ../build/tree/share/models/
+          cp models/licenses/* ../build/tree/share/models/   # only the licence texts of the models
 
       - name: Assemble the .spk
         run: sh spk/build-spk.sh build/tree build/out "$VERSION"

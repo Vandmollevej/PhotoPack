@@ -2,10 +2,12 @@ package io.github.vandmollevej.photopack.people
 
 import io.github.vandmollevej.photopack.net.NameSuggestion
 import io.github.vandmollevej.photopack.net.PeopleResult
+import io.github.vandmollevej.photopack.net.PeopleStatus
 import io.github.vandmollevej.photopack.net.Problem
 import io.github.vandmollevej.photopack.net.TrainingItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,10 @@ enum class TrainingPhase {
     /** Face recognition is switched off. */
     Off,
 
-    /** The server has no face models. */
+    /** Face recognition is on, but the server is still downloading its face models: [TrainingState.status] says how far it is. */
+    Preparing,
+
+    /** Face recognition could not be started on the server. */
     NotSetUp,
 
     /** The server could not be asked: [TrainingState.problem] says why. */
@@ -34,6 +39,10 @@ enum class TrainingPhase {
 
 data class TrainingState(
     val phase: TrainingPhase = TrainingPhase.Loading,
+    /** What the server said about face recognition, while it is preparing (the download of the models). */
+    val status: PeopleStatus? = null,
+    /** An administrator has asked for the download to be tried again, and the server has not answered yet. */
+    val retrying: Boolean = false,
     /** The group of faces that is asked about. */
     val item: TrainingItem? = null,
     /** How many other groups are waiting after this one (at least this many; the server gives the next few). */
@@ -54,6 +63,8 @@ data class TrainingState(
 class TrainingController(
     private val source: PeopleSource,
     private val scope: CoroutineScope,
+    private val pollMillis: Long = 10_000,
+    private val downloadPollMillis: Long = 2_000,
 ) {
     private val mutableState = MutableStateFlow(TrainingState())
     private var job: Job? = null
@@ -77,18 +88,40 @@ class TrainingController(
     }
 
     private suspend fun first() {
-        when (val status = source.status()) {
-            is PeopleResult.Ok -> if (!status.value.enabled) {
+        while (true) {
+            val status = when (val result = source.status()) {
+                is PeopleResult.Ok -> result.value
+                PeopleResult.NotSetUp -> {
+                    mutableState.update { it.copy(phase = TrainingPhase.NotSetUp) }
+                    return
+                }
+                is PeopleResult.Failed -> return fail(result.problem)
+            }
+            if (!status.enabled) {
                 mutableState.update { it.copy(phase = TrainingPhase.Off) }
                 return
             }
-            PeopleResult.NotSetUp -> {
-                mutableState.update { it.copy(phase = TrainingPhase.NotSetUp) }
-                return
-            }
-            is PeopleResult.Failed -> return fail(status.problem)
+            if (status.state != "preparing") break
+            // Nothing has been read, so there is nothing to ask about yet: the download of the models is shown, and the
+            // questions come when it is done.
+            mutableState.update { it.copy(phase = TrainingPhase.Preparing, status = status) }
+            delay(if (status.models.state == "downloading") downloadPollMillis else pollMillis)
         }
         reload()
+    }
+
+    /** An administrator asks the server to download the face models again, after the download failed. */
+    fun retryModels() {
+        if (mutableState.value.retrying) return
+        mutableState.update { it.copy(retrying = true) }
+        scope.launch {
+            val result = source.retryModels()
+            when (result) {
+                is PeopleResult.Ok -> retry()
+                PeopleResult.NotSetUp -> mutableState.update { it.copy(phase = TrainingPhase.NotSetUp, retrying = false) }
+                is PeopleResult.Failed -> mutableState.update { it.copy(retrying = false, problem = result.problem) }
+            }
+        }
     }
 
     /** Asks the server for the next groups, and shows the first. */

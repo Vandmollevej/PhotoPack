@@ -43,9 +43,14 @@
     <string name="people_off">Face recognition is switched off, so the photos are not searched for faces.</string>
     <string name="people_off_ask">Ask an administrator to switch it on.</string>
     <string name="people_turn_on">Turn on face recognition</string>
-    <string name="people_not_set_up">This PhotoPack package has no face recognition. Update the package on the NAS.</string>
+    <string name="people_not_set_up">Face recognition could not be started on the NAS.</string>
     <string name="people_working">Looking for faces in the photos. The first time takes long, and people appear as they are found.</string>
     <string name="people_progress">%1$d of %2$d photos read</string>
+    <string name="people_models_working">Face recognition is getting ready: the face models are being downloaded to the NAS. This is done once.</string>
+    <string name="people_models_progress">%1$d of %2$d MB downloaded</string>
+    <string name="people_models_retrying">The last try did not work. Trying again.</string>
+    <string name="people_models_failed">The face models could not be downloaded to the NAS, so the photos cannot be read for faces yet.</string>
+    <string name="people_models_failed_ask">Ask an administrator to try again.</string>
     <string name="people_none_yet">No faces have been found yet.</string>
     <string name="people_unnamed">Unnamed</string>
     <string name="people_photos_count">Photos: %1$d</string>

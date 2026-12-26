@@ -17,12 +17,15 @@ tar -xzf "$W/package.tgz" -C "$W/target"
 for f in bin/photopack nginx/photopack-dsm.conf ui/config; do
   [ -f "$W/target/$f" ] || fail "$f is missing in the package"
 done
-# The face models and their licence texts (server/models) must be in the package, and be the files that were meant.
-HERE=$(cd "$(dirname "$0")" && pwd)
-for f in face_detection_yunet_2026may.onnx face_recognition_sface_2021dec.onnx YuNet-LICENSE.txt SFace-LICENSE.txt; do
+# The face models are not in the package (they are 39 MB, and the package has to stay small): the server fetches them, and
+# checks their SHA-256, when face recognition is switched on. Their licence texts are in the package.
+for f in YuNet-LICENSE.txt SFace-LICENSE.txt; do
   [ -f "$W/target/share/models/$f" ] || fail "share/models/$f is missing in the package"
 done
-( cd "$W/target/share/models" && sha256sum -c "$HERE/../server/models/SHA256SUMS" > /dev/null ) || fail "a face model in the package is not the file that was meant (SHA256SUMS)"
+[ -z "$(find "$W/target" -name '*.onnx')" ] || fail "a face model (.onnx) is in the package: the server fetches them, or the package grows past 10 MB"
+# The tool that puts packages on the NAS takes about 10 MB, so the package must stay under 10,000,000 bytes.
+SIZE=$(wc -c < "$SPK" | tr -d ' ')
+[ "$SIZE" -lt 10000000 ] || fail "the .spk is $SIZE bytes: it must be under 10,000,000 (10 MB)"
 jq -e . "$W/conf/privilege" "$W/conf/resource" "$W/target/ui/config" > /dev/null || fail "a file that must be JSON is not"
 
 # The resource must hand DSM's web server a file that is in the package, as a path inside the package's target folder.
@@ -46,4 +49,4 @@ for key in instuninst_restart_services startstop_restart_services; do
 done
 grep -q '^package="PhotoPack"$' "$W/INFO" || fail "INFO: package"
 grep -q '^extractsize="[0-9]*"$' "$W/INFO" || fail "INFO: extractsize"
-echo "the .spk looks right: $(tar -tf "$SPK" | wc -l) files, nginx file $rel"
+echo "the .spk looks right: $(tar -tf "$SPK" | wc -l) files, $SIZE bytes, nginx file $rel"

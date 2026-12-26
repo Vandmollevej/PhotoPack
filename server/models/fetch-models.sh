@@ -6,7 +6,7 @@
 set -e
 OUT=${1:?output folder}
 HERE=$(cd "$(dirname "$0")" && pwd)
-BASE=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models
+BASE=https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models
 mkdir -p "$OUT"
 
 fetch() { # <folder in the OpenCV Zoo> <file>

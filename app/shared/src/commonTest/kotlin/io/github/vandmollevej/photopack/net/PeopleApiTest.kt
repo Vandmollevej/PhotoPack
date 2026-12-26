@@ -59,6 +59,56 @@ class PeopleApiTest {
     }
 
     @Test
+    fun theStatusSaysHowFarTheFaceModelsAre() = runTest {
+        val downloading = api(
+            body = """{"enabled":true,"state":"preparing","photos_total":0,"photos_done":0,"faces":0,"photos_with_faces":0,"can_set_up":true,
+                "models":{"state":"downloading","done":12000000,"total":38926091}}""",
+        )
+        val status = assertIs<PeopleResult.Ok<PeopleStatus>>(downloading.peopleStatus()).value
+        assertEquals("preparing", status.state)
+        assertEquals(FaceModels("downloading", 12_000_000, 38_926_091, null), status.models)
+
+        val failed = api(
+            body = """{"enabled":true,"state":"preparing","photos_total":0,"photos_done":0,"faces":0,"photos_with_faces":0,"can_set_up":true,
+                "models":{"state":"failed","done":0,"total":38926091,"error":"the download address cannot be reached"}}""",
+        )
+        val models = assertIs<PeopleResult.Ok<PeopleStatus>>(failed.peopleStatus()).value.models
+        assertEquals("failed", models.state)
+        assertEquals("the download address cannot be reached", models.error)
+    }
+
+    @Test
+    fun aServerThatSaysNothingAboutItsModelsIsTakenToHaveThem() = runTest {
+        val api = api(body = """{"enabled":true,"state":"idle","photos_total":4,"photos_done":4,"faces":2,"photos_with_faces":2,"can_set_up":false}""")
+        val status = assertIs<PeopleResult.Ok<PeopleStatus>>(api.peopleStatus()).value
+        assertEquals(FaceModels.Ready, status.models)
+    }
+
+    @Test
+    fun tryingTheDownloadAgainIsSwitchingOnAndNothingElse() = runTest {
+        var request: HttpRequestData? = null
+        var body = ""
+        val api = PhotoPackApi(
+            mockClient { r ->
+                request = r
+                body = r.body.toByteArray().decodeToString()
+                respond(
+                    """{"enabled":true,"paused":false,"state":"preparing","models":{"state":"downloading","done":0,"total":38926091},"folders":[]}""",
+                    HttpStatusCode.OK,
+                    jsonHeaders(),
+                )
+            },
+            session,
+        )
+        val settings = assertIs<PeopleResult.Ok<FaceSettings>>(api.retryFaceModels()).value
+        assertEquals("downloading", settings.models.state)
+        assertEquals(HttpMethod.Put, request?.method)
+        assertEquals("/photopack/api/v1/admin/people", request?.url?.encodedPath)
+        // The modes of the folders are not in it, so they are left as they are.
+        assertEquals("""{"enabled":true}""", body)
+    }
+
+    @Test
     fun theGroupsToAskAboutComeWithTheirFacesAndSuggestions() = runTest {
         var request: HttpRequestData? = null
         val api = api(

@@ -225,6 +225,40 @@ func TestAPausedOrSwitchedOffJobReadsNothing(t *testing.T) {
 	}
 }
 
+func TestTheJobWaitsForTheModelsAndNotesNothingUntilTheyAreHere(t *testing.T) {
+	lib := newLibrary(t)
+	writePNG(t, filepath.Join(lib.root, "a1.png"), 10, 1)
+	lib.rescan(t)
+	e := newEnv(t)
+	job := NewAnalyzer(e.svc, lib, nil, AnalyzerOptions{Workers: 1, CropDir: e.svc.CropDir()}) // the models are not here
+	ctx := context.Background()
+	if job.State(ctx) != StateOff {
+		t.Fatalf("switched off, the state is %s", job.State(ctx))
+	}
+	_ = e.svc.SetEnabled(ctx, true)
+	_ = e.svc.SetFolderMode(ctx, lib.folder.ID, ModeGlobal)
+	if job.State(ctx) != StatePreparing {
+		t.Fatalf("switched on without the models, the state is %s, want preparing", job.State(ctx))
+	}
+	job.cycle(ctx)
+	if done, err := e.svc.analyzedPhotos(ctx, lib.folder.ID); err != nil || len(done) != 0 {
+		t.Fatalf("a photo was noted as read without the models: %v %v", done, err)
+	}
+
+	eng := &fakeEngine{}
+	job.SetEngine(eng) // the models have been fetched
+	if job.State(ctx) != StateIdle {
+		t.Errorf("with the models the state is %s", job.State(ctx))
+	}
+	job.cycle(ctx)
+	if eng.calls.Load() != 1 {
+		t.Errorf("the photo must be read once the models are here: %d calls", eng.calls.Load())
+	}
+	if faces, _, _, _ := e.svc.Counts(ctx, []string{lib.folder.ID}); faces != 1 {
+		t.Errorf("faces: %d", faces)
+	}
+}
+
 func TestAPhotoWhereFacesCannotBeLookedForIsNotTriedAgain(t *testing.T) {
 	lib := newLibrary(t)
 	writePNG(t, filepath.Join(lib.root, "a1.png"), 10, 1)

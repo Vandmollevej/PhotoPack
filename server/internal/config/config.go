@@ -35,8 +35,9 @@ type Config struct {
 	// WriteFiles says that a place that a person gives photos may also be written into their files (JPEG files only), when the
 	// person asks for it. DSM decides whether PhotoPack may write in a folder at all, so this only switches the feature off.
 	WriteFiles bool
-	// ModelDir is where the two face models are (see server/models/README.md). Empty means the "share/models" folder of
-	// the package, next to the program.
+	// ModelDir is where the two face models are kept (see server/models/README.md). The package does not carry them: the
+	// server fetches them into this folder the first time an administrator switches face recognition on, and an
+	// administrator can also put the two files here by hand. Empty means the "models" folder of the data folder.
 	ModelDir string
 	// FaceWorkers is how many photos are read for faces at the same time (the reading is slow, and meant to be).
 	FaceWorkers int

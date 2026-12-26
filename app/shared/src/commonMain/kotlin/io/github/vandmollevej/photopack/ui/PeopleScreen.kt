@@ -89,6 +89,7 @@ fun PeopleScreen(services: AppServices, onBack: () -> Unit) {
                 onTrain = { training = true },
                 onSwitchOn = controller::switchOn,
                 onRetry = controller::retry,
+                onRetryModels = controller::retryModels,
             )
         }
     }
@@ -107,6 +108,7 @@ private fun PeopleContent(
     onTrain: () -> Unit,
     onSwitchOn: () -> Unit,
     onRetry: () -> Unit,
+    onRetryModels: () -> Unit,
 ) {
     val centred = Modifier.fillMaxSize().padding(EdgePadding)
     when {
@@ -125,7 +127,7 @@ private fun PeopleContent(
                 Text(stringResource((state.problem ?: Problem.Unexpected).sentence()), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
                 PillButton(Res.string.library_retry, onRetry, Modifier.widthIn(max = 420.dp).fillMaxWidth())
             }
-        else -> PeopleGrid(state, faces, onOpen, onTrain, onRetry)
+        else -> PeopleGrid(state, faces, onOpen, onTrain, onRetry, onRetryModels)
     }
 }
 
@@ -136,8 +138,11 @@ private fun PeopleGrid(
     onOpen: (Person) -> Unit,
     onTrain: () -> Unit,
     onRetry: () -> Unit,
+    onRetryModels: () -> Unit,
 ) {
     val status = state.status
+    // Face recognition is on, but the server has not got its models yet: nothing is read until it has.
+    val preparing = status != null && status.state == "preparing"
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
@@ -154,11 +159,14 @@ private fun PeopleGrid(
                 if ((status?.faces ?: 0) > 0) {
                     PillButton(Res.string.people_who_is_this, onTrain, Modifier.fillMaxWidth())
                 }
+                if (status != null && preparing) {
+                    ModelsNotice(status.models, canSetUp = status.canSetUp, busy = state.switchingOn, onRetry = onRetryModels)
+                }
                 if (status != null && status.state == "working") {
                     Text(stringResource(Res.string.people_working), color = PhotoPackColors.Brown)
                     Text(stringResource(Res.string.people_progress, status.photosDone, status.photosTotal), color = PhotoPackColors.Brown)
                 }
-                if (state.people.isEmpty() && state.phase == PeoplePhase.Ready) {
+                if (state.people.isEmpty() && state.phase == PeoplePhase.Ready && !preparing) {
                     Text(stringResource(Res.string.people_none_yet), color = PhotoPackColors.Brown)
                 }
             }

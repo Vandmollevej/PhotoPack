@@ -4,7 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,8 +33,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.vandmollevej.photopack.net.FaceModels
 import io.github.vandmollevej.photopack.people.FaceImageLoader
+import io.github.vandmollevej.photopack.resources.Res
+import io.github.vandmollevej.photopack.resources.library_retry
+import io.github.vandmollevej.photopack.resources.people_models_failed
+import io.github.vandmollevej.photopack.resources.people_models_failed_ask
+import io.github.vandmollevej.photopack.resources.people_models_progress
+import io.github.vandmollevej.photopack.resources.people_models_retrying
+import io.github.vandmollevej.photopack.resources.people_models_working
 import io.github.vandmollevej.photopack.theme.PhotoPackColors
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -108,6 +119,50 @@ internal fun QuietPill(label: StringResource, onClick: () -> Unit, modifier: Mod
         Text(stringResource(label), color = PhotoPackColors.Brown)
     }
 }
+
+/**
+ * What the screens of People and Face training say while face recognition waits for its models. The server downloads them once,
+ * the first time an administrator switches face recognition on (the package is too small to carry them): everybody sees how
+ * much has come, and when it did not work, an administrator, who is the one who can do something about it, sees why and gets a
+ * button to try again. Brown text on the plain background and the pill that is already used: nothing new.
+ */
+@Composable
+internal fun ModelsNotice(
+    models: FaceModels,
+    canSetUp: Boolean,
+    busy: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    centred: Boolean = false,
+) {
+    val align = if (centred) TextAlign.Center else TextAlign.Start
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (models.state == "failed") {
+            Text(stringResource(Res.string.people_models_failed), color = PhotoPackColors.Brown, textAlign = align, modifier = Modifier.fillMaxWidth())
+            if (canSetUp) {
+                models.error?.let { Text(it, color = PhotoPackColors.Brown, textAlign = align, modifier = Modifier.fillMaxWidth()) }
+                PillButton(Res.string.library_retry, onRetry, Modifier.fillMaxWidth(), enabled = !busy)
+            } else {
+                Text(stringResource(Res.string.people_models_failed_ask), color = PhotoPackColors.Brown, textAlign = align, modifier = Modifier.fillMaxWidth())
+            }
+        } else {
+            Text(stringResource(Res.string.people_models_working), color = PhotoPackColors.Brown, textAlign = align, modifier = Modifier.fillMaxWidth())
+            if (models.totalBytes > 0) {
+                Text(
+                    stringResource(Res.string.people_models_progress, models.doneBytes / BYTES_PER_MB, models.totalBytes / BYTES_PER_MB),
+                    color = PhotoPackColors.Brown,
+                    textAlign = align,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (models.error != null) {
+                Text(stringResource(Res.string.people_models_retrying), color = PhotoPackColors.Brown, textAlign = align, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+private const val BYTES_PER_MB = 1_000_000
 
 /** A field for a name, in the colours of the fields of the login: a blue frame while it is in use, the edge colour otherwise. */
 @Composable
