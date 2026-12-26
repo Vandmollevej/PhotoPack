@@ -347,3 +347,86 @@ func TestMediaResponsesCannotBeSniffedOrIndexed(t *testing.T) {
 		t.Errorf("X-Robots-Tag %q", got)
 	}
 }
+
+func newWarm(t *testing.T, ahead int) (*Server, store.Folder, string) {
+	t.Helper()
+	ctx := context.Background()
+	root := t.TempDir()
+	lib := filepath.Join(root, "lib")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(root, "index.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	f := store.Folder{ID: "w1", Name: "w", RootPath: lib}
+	if err := st.AddFolder(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	var items []store.Photo
+	for i, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		if err := os.WriteFile(filepath.Join(lib, name), jpegData(t, 80, 60), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2024, 1, 1+i, 0, 0, 0, 0, time.UTC)
+		items = append(items, store.Photo{ID: "p-" + name, FolderID: "w1", RelPath: name, Media: "photo", TakenAt: at, ModTime: at, Size: 10})
+	}
+	items = append(items, store.Photo{ID: "p-v", FolderID: "w1", RelPath: "v.mp4", Media: "video", TakenAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), ModTime: time.Now(), Size: 1})
+	if err := st.SavePhotos(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	s := New(config.Config{DataDir: filepath.Join(root, "data"), ThumbsAhead: ahead}, Deps{Store: st})
+	s.warmPace = 0
+	return s, f, lib
+}
+
+func TestThumbnailsOfTheNewestPhotosAreMadeAheadOfTime(t *testing.T) {
+	s, _, lib := newWarm(t, 100)
+	if n := s.warmRound(context.Background()); n != 3 {
+		t.Fatalf("three photos got thumbnails, the video did not: %d", n)
+	}
+	p := store.Photo{ID: "p-a.jpg", Size: 10, ModTime: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	for _, v := range warmVariants {
+		if _, err := os.Stat(s.thumbCachePath(p, v)); err != nil {
+			t.Fatalf("the thumbnail is kept: %v", err)
+		}
+	}
+	// A second round finds nothing to do.
+	if n := s.warmRound(context.Background()); n != 0 {
+		t.Fatalf("nothing is made twice: %d", n)
+	}
+	// And the original is no longer needed to answer.
+	if err := os.Remove(filepath.Join(lib, "a.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.thumbCachePath(p, warmVariants[0])); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOnlyTheNewestPhotosGetThumbnailsAhead(t *testing.T) {
+	s, _, _ := newWarm(t, 2)
+	if n := s.warmRound(context.Background()); n != 1 {
+		// the newest item is the video, so only one photo is among the two newest
+		t.Fatalf("one photo is among the two newest: %d", n)
+	}
+}
+
+func TestWarmingStopsWhenAskedAndCanBeSwitchedOff(t *testing.T) {
+	s, _, _ := newWarm(t, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if n := s.warmRound(ctx); n != 0 {
+		t.Fatalf("a stopped round makes nothing: %d", n)
+	}
+	s2, _, _ := newWarm(t, 0)
+	done := make(chan struct{})
+	go func() { s2.WarmThumbnails(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("with 0 it does nothing and returns")
+	}
+}

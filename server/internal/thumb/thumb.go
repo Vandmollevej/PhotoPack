@@ -48,8 +48,23 @@ const maxPixels = 120_000_000
 // Render decodes a picture and returns a JPEG thumbnail of it. orientation is the EXIF orientation (1 to 8);
 // the thumbnail is turned upright. Transparent areas become white. A picture is never made bigger.
 func Render(src io.ReadSeeker, orientation int, o Options) ([]byte, error) {
-	if o.Size < 16 || o.Size > 4096 {
-		return nil, fmt.Errorf("thumb: size %d is out of range", o.Size)
+	all, err := RenderAll(src, orientation, []Options{o})
+	if err != nil {
+		return nil, err
+	}
+	return all[0], nil
+}
+
+// RenderAll is Render for several thumbnails of the same picture. The picture is decoded once, which is the slow part,
+// so making two thumbnails costs little more than making one. The thumbnails come back in the order of opts.
+func RenderAll(src io.ReadSeeker, orientation int, opts []Options) ([][]byte, error) {
+	if len(opts) == 0 {
+		return nil, errors.New("thumb: no thumbnail was asked for")
+	}
+	for _, o := range opts {
+		if o.Size < 16 || o.Size > 4096 {
+			return nil, fmt.Errorf("thumb: size %d is out of range", o.Size)
+		}
 	}
 	cfg, _, err := image.DecodeConfig(src)
 	if err != nil {
@@ -65,14 +80,18 @@ func Render(src io.ReadSeeker, orientation int, o Options) ([]byte, error) {
 	if err != nil {
 		return nil, classify(err)
 	}
-	// Shrink first and turn afterwards: turning a small picture is cheap, and cutting the middle square
-	// of a picture gives the same pixels whether it is turned before or after.
-	out := orient(shrink(img, o), orientation)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 82}); err != nil {
-		return nil, err
+	out := make([][]byte, 0, len(opts))
+	for _, o := range opts {
+		// Shrink first and turn afterwards: turning a small picture is cheap, and cutting the middle square
+		// of a picture gives the same pixels whether it is turned before or after.
+		small := orient(shrink(img, o), orientation)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, small, &jpeg.Options{Quality: 82}); err != nil {
+			return nil, err
+		}
+		out = append(out, buf.Bytes())
 	}
-	return buf.Bytes(), nil
+	return out, nil
 }
 
 func classify(err error) error {

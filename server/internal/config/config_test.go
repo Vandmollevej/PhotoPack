@@ -21,6 +21,9 @@ func TestDefaults(t *testing.T) {
 	if !reflect.DeepEqual(cfg.AllowedRoots, []string{"/volume1", "/volume2", "/volume3", "/volume4"}) {
 		t.Fatalf("unexpected roots: %v", cfg.AllowedRoots)
 	}
+	if cfg.ThumbsAhead != 3000 {
+		t.Fatalf("thumbnails are made ahead for the newest 3000 photos by default: %d", cfg.ThumbsAhead)
+	}
 	if cfg.DSMURL != "http://127.0.0.1:5000" || cfg.AdminGroup != "administrators" ||
 		cfg.AuthCGI != "/usr/syno/synoman/webman/modules/authenticate.cgi" {
 		t.Fatalf("unexpected DSM defaults: %+v", cfg)
@@ -76,6 +79,9 @@ func TestInvalidValues(t *testing.T) {
 		"scan interval is no number":  {"PHOTOPACK_SCAN_MINUTES": "often"},
 		"scan interval zero":          {"PHOTOPACK_SCAN_MINUTES": "0"},
 		"scan interval too long":      {"PHOTOPACK_SCAN_MINUTES": "1441"},
+		"thumbs ahead is no number":   {"PHOTOPACK_THUMBS_AHEAD": "many"},
+		"thumbs ahead is negative":    {"PHOTOPACK_THUMBS_AHEAD": "-1"},
+		"thumbs ahead is far too big": {"PHOTOPACK_THUMBS_AHEAD": "1000001"},
 		"DSM address is not an URL":   {"PHOTOPACK_DSM_URL": "dsm"},
 		"DSM address with a path":     {"PHOTOPACK_DSM_URL": "http://127.0.0.1:5000/webapi"},
 		"DSM address is another host": {"PHOTOPACK_DSM_URL": "http://nas.example.net:5000"},
@@ -85,5 +91,16 @@ func TestInvalidValues(t *testing.T) {
 		if _, err := FromEnv(env(vars)); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+func TestThumbnailsMadeAheadCanBeSwitchedOffOrChanged(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{"PHOTOPACK_THUMBS_AHEAD": "0"}))
+	if err != nil || cfg.ThumbsAhead != 0 {
+		t.Fatalf("0 switches it off: %+v %v", cfg, err)
+	}
+	cfg, err = FromEnv(env(map[string]string{"PHOTOPACK_THUMBS_AHEAD": "500"}))
+	if err != nil || cfg.ThumbsAhead != 500 {
+		t.Fatalf("a number is used as it is: %+v %v", cfg, err)
 	}
 }

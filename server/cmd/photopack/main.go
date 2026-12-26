@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -60,9 +61,17 @@ func main() {
 	} else {
 		log.Printf("DSM login: off, because %s is not on this machine, so the API stays closed", cfg.AuthCGI)
 	}
+	api := httpapi.New(cfg, deps)
+	// The thumbnails of the newest photos are made ahead of time, one photo at a time, in the background.
+	var warmed sync.WaitGroup
+	warmed.Add(1)
+	go func() {
+		defer warmed.Done()
+		api.WarmThumbnails(ctx)
+	}()
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.New(cfg, deps).Handler(),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -80,4 +89,5 @@ func main() {
 		log.Printf("shutdown: %v", err)
 	}
 	scanner.Wait() // the scans have been told to stop; the index is closed after they have
+	warmed.Wait()  // and so has the making of thumbnails ahead of time
 }
