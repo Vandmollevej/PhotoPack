@@ -6,12 +6,17 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/access"
 	"github.com/Vandmollevej/PhotoPack/server/internal/folders"
+	"github.com/Vandmollevej/PhotoPack/server/internal/scan"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
+
+// unreadableMessage is what an administrator is told when PhotoPack may not read a folder. On a Synology the fix is in DSM.
+const unreadableMessage = "PhotoPack is not allowed to read this folder: in DSM, give the user PhotoPack read access to the shared folder (Control Panel, Shared Folder, Edit, Permissions, System internal user), then try again"
 
 // maxBody keeps a request from using memory without limit. These bodies are a few hundred bytes.
 const maxBody = 1 << 16
@@ -80,6 +85,9 @@ func (s *Server) attachFolder(w http.ResponseWriter, r *http.Request, u access.U
 	case errors.Is(err, folders.ErrNotAllowed):
 		writeError(w, http.StatusBadRequest, "this folder cannot be attached: it must be a folder inside one of the allowed places, not a whole volume and not a system folder")
 		return
+	case errors.Is(err, folders.ErrUnreadable):
+		writeError(w, http.StatusBadRequest, unreadableMessage)
+		return
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "could not check the folder")
 		return
@@ -141,6 +149,9 @@ func (s *Server) directories(w http.ResponseWriter, r *http.Request, u access.Us
 	case errors.Is(err, folders.ErrNotAllowed):
 		writeError(w, http.StatusBadRequest, "this folder cannot be listed")
 		return
+	case errors.Is(err, folders.ErrUnreadable):
+		writeError(w, http.StatusBadRequest, unreadableMessage)
+		return
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "could not list the folder")
 		return
@@ -149,4 +160,59 @@ func (s *Server) directories(w http.ResponseWriter, r *http.Request, u access.Us
 		names = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": dir, "directories": names})
+}
+
+// ScanReporter is a Scanner that can also tell how the reading of each folder went (scan.Scanner can).
+type ScanReporter interface {
+	Statuses() []scan.Status
+}
+
+type scanJSON struct {
+	FolderID   string  `json:"folder_id"`
+	Name       string  `json:"name"`
+	State      string  `json:"state"`
+	Items      int     `json:"items"`
+	Read       int     `json:"read"`
+	Reused     int     `json:"reused"`
+	Unreadable int     `json:"unreadable"`
+	StartedAt  string  `json:"started_at,omitempty"`
+	Seconds    float64 `json:"seconds"`
+	Error      string  `json:"error,omitempty"`
+}
+
+// scans tells an administrator how the reading of each attached folder went: whether it is waiting, being read, done
+// or failed, how many photos it found, how many of them it had to read from the file and how many it kept from the
+// last time, which sub-folders it could not read, how long it took, and why it failed. Without it a folder that cannot
+// be read only shows as photos that never come (administrators only).
+func (s *Server) scans(w http.ResponseWriter, r *http.Request, u access.User) {
+	if !requireAdmin(w, u) {
+		return
+	}
+	out := []scanJSON{}
+	if reporter, ok := s.deps.Scanner.(ScanReporter); ok {
+		all, err := s.deps.Store.Folders(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not read the folders")
+			return
+		}
+		names := make(map[string]string, len(all))
+		for _, f := range all {
+			names[f.ID] = f.Name
+		}
+		for _, st := range reporter.Statuses() {
+			name, attached := names[st.FolderID]
+			if !attached {
+				continue
+			}
+			item := scanJSON{
+				FolderID: st.FolderID, Name: name, State: string(st.State), Items: st.Items, Read: st.Read,
+				Reused: st.Reused, Unreadable: st.Unreadable, Seconds: st.Seconds, Error: st.Error,
+			}
+			if !st.StartedAt.IsZero() {
+				item.StartedAt = st.StartedAt.UTC().Format(time.RFC3339)
+			}
+			out = append(out, item)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

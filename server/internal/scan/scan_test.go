@@ -245,3 +245,81 @@ func TestStoppingTheContextStopsTheScans(t *testing.T) {
 func fmtSprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 func sortStrings(s []string) { sort.Strings(s) }
+
+func onlyStatus(t *testing.T, sc *Scanner) Status {
+	t.Helper()
+	got := sc.Statuses()
+	if len(got) != 1 {
+		t.Fatalf("one folder has been asked for: %+v", got)
+	}
+	return got[0]
+}
+
+func TestTheStatusSaysHowEachReadingWent(t *testing.T) {
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	f.put("b.jpg", "2024:05:06 07:08:10", mtime)
+	if got := f.sc.Statuses(); len(got) != 0 {
+		t.Fatalf("nothing has been asked for yet: %+v", got)
+	}
+
+	f.scan()
+	st := onlyStatus(t, f.sc)
+	if st.FolderID != "f1" || st.State != Done || st.Items != 2 || st.Read != 2 || st.Reused != 0 || st.Unreadable != 0 || st.Error != "" || st.StartedAt.IsZero() {
+		t.Fatalf("the first reading reads everything: %+v", st)
+	}
+
+	// Nothing changed: nothing is read again.
+	f.scan()
+	st = onlyStatus(t, f.sc)
+	if st.State != Done || st.Items != 2 || st.Read != 0 || st.Reused != 2 {
+		t.Fatalf("an unchanged folder is not read again: %+v", st)
+	}
+
+	// The folder is gone: the reading fails and says why, and what the last finished reading found stays as it was.
+	if err := os.RemoveAll(f.root); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	st = onlyStatus(t, f.sc)
+	if st.State != Failed || !strings.Contains(st.Error, "could not be read") || st.Items != 2 {
+		t.Fatalf("a folder that is gone is a failure: %+v", st)
+	}
+
+	// Back again with something in it: done again, and the error is gone.
+	f.put("c.jpg", "2024:05:06 07:08:11", mtime)
+	f.scan()
+	st = onlyStatus(t, f.sc)
+	if st.State != Done || st.Error != "" || st.Items != 1 || st.Read != 1 {
+		t.Fatalf("a folder that is back is done: %+v", st)
+	}
+}
+
+func TestAFolderThatLooksEmptyButHadPhotosIsSaidToHaveFailed(t *testing.T) {
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	f.scan()
+	if err := os.Remove(filepath.Join(f.root, "a.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	st := onlyStatus(t, f.sc)
+	if st.State != Failed || !strings.Contains(st.Error, "looks empty") || st.Items != 1 {
+		t.Fatalf("an empty-looking folder is said to have failed, with the index as it was: %+v", st)
+	}
+}
+
+func TestAFolderThatIsQueuedIsWaiting(t *testing.T) {
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	f.sc.sem <- struct{}{} // hold the only place, so the reading has to wait
+	f.sc.Queue("f1")
+	if st := onlyStatus(t, f.sc); st.State != Waiting {
+		t.Fatalf("a queued folder is waiting: %+v", st)
+	}
+	<-f.sc.sem
+	f.sc.Wait()
+	if st := onlyStatus(t, f.sc); st.State != Done || st.Items != 1 {
+		t.Fatalf("and then it is done: %+v", st)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -141,5 +142,27 @@ func TestBrowse(t *testing.T) {
 	}
 	if _, _, err := Browse(filepath.Join(v1, "nope"), roots); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a missing folder: %v", err)
+	}
+}
+
+func TestResolveSaysWhenPhotoPackMayNotReadTheFolder(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	tmp, roots := layout(t)
+	locked := filepath.Join(tmp, "volume1", "private-family")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if _, err := Resolve(locked, roots); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("attaching: %v", err)
+	}
+	if _, _, err := Browse(locked, roots); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("browsing: %v", err)
+	}
+	// The ordinary share next to it is not affected.
+	if _, err := Resolve(filepath.Join(tmp, "volume1", "photo"), roots); err != nil {
+		t.Fatalf("an ordinary share: %v", err)
 	}
 }

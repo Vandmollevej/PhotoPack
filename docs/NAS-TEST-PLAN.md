@@ -34,9 +34,9 @@ The results are written under the steps below as "Result (date): ...", without n
 
 ## Attaching and reading folders
 
-1. The package user needs read access to every folder that is attached (the "System internal user" setting above). Check that `PHOTOPACK_ALLOWED_ROOTS` matches the volumes of this NAS (the default is `/volume1` to `/volume4`).
+1. The package user needs read access to every folder that is attached (the "System internal user" setting above). Check that `PHOTOPACK_ALLOWED_ROOTS` matches the volumes of this NAS (the default is `/volume1` to `/volume4`). Before the access is given, attaching the folder must answer 400 and say what to do in DSM, and not attach a folder that then looks empty.
 2. As an administrator, `GET /api/v1/admin/directories` lists the volumes, and `?path=/volume1` lists the shares. System folders such as `@eaDir` and `#recycle` must not show up.
-3. `POST /api/v1/folders` with `{"name": "...", "path": "/volume1/<share>"}` answers 201. Time the first scan on the real library, and write down how many photos per second it reads. Then scan again and check that it is much faster, because unchanged files are not read again.
+3. `POST /api/v1/folders` with `{"name": "...", "path": "/volume1/<share>"}` answers 201. `GET /api/v1/admin/scans` says how the reading goes: the `state` (waiting, reading, done or failed), the `items` found, how many were `read` from the file and how many were `reused` from the last reading, the sub-folders that could not be read (`unreadable`), the `seconds` it took and the `error` if it failed. Write down the seconds and the items of the first reading, and how many photos per second that is. Then `POST /api/v1/folders/<id>/scan` and look again: `reused` must be all of the items and `read` 0, and it must be much faster, because unchanged files are not read again. (The photos only show in the list when a reading is done: the index is replaced as a whole.)
 4. Lock or unmount a test shared folder that has been attached (for example an encrypted share). After the next scan its photos must still be in the index, and the log must say that the folder looks empty or could not be read.
 5. Try to attach `/volume1` itself, a system folder and a link that points out of the volume. All three must be refused.
 
