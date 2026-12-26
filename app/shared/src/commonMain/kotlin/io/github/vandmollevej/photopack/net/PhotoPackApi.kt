@@ -7,12 +7,13 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** What the server says about itself. */
 data class ServerInfo(val name: String, val version: String, val api: String)
@@ -102,15 +104,56 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
         (element as? JsonArray)?.mapNotNull(::parseFolder)
     }
 
-    /** One page of photos from all folders the user may read. [cursor] is the `nextCursor` of the page before. */
-    suspend fun photos(cursor: String?, limit: Int = PAGE_SIZE): ApiResult<PhotoPage> = getJson(
+    /**
+     * One page of photos from all folders the user may read. [cursor] is the `nextCursor` of the page before. [filter] asks
+     * for the photos in a country or a place, or the ones with no place, in a period.
+     */
+    suspend fun photos(cursor: String?, limit: Int = PAGE_SIZE, filter: PhotoFilter = PhotoFilter()): ApiResult<PhotoPage> = getJson(
         "/photos",
-        query = listOfNotNull("limit" to limit.toString(), cursor?.let { "cursor" to it }),
+        query = listOfNotNull("limit" to limit.toString(), cursor?.let { "cursor" to it }) + filter.query(),
     ) { element ->
         val o = element as? JsonObject ?: return@getJson null
         val items = o["items"] as? JsonArray ?: return@getJson null
         PhotoPage(items.mapNotNull(::parsePhoto), o["next_cursor"].asText()?.takeIf { it.isNotEmpty() })
     }
+
+    /** Where the photos are: how many in each country and each place of it, and from when to when (requirement R61). */
+    suspend fun places(): ApiResult<PlacesSummary> = getJson("/places") { parsePlaces(it) }
+
+    /** The countries that a place can be given in, by name (requirement R66). */
+    suspend fun countries(): ApiResult<List<CountryName>> = getJson("/countries") { element ->
+        (element as? JsonArray)?.mapNotNull(::parseCountryName)
+    }
+
+    /**
+     * Gives photos a place, takes it away, or gives them back the place of their files (requirement R66). The place is kept by
+     * PhotoPack only: the files are never changed. The server says which photos it changed and which it did not, and names
+     * the change, so that [undoPlaces] can take it back. [country] is a code from [countries], and [place] is optional; both
+     * are only for [PlaceAction.Set].
+     */
+    suspend fun changePlaces(
+        photoIds: List<String>,
+        action: PlaceAction,
+        country: String? = null,
+        place: String? = null,
+    ): ApiResult<PlaceChange> {
+        val fields = mutableMapOf<String, JsonElement>(
+            "photo_ids" to JsonArray(photoIds.map { JsonPrimitive(it) }),
+            "action" to JsonPrimitive(action.wire),
+        )
+        if (action == PlaceAction.Set) {
+            fields["country"] = JsonPrimitive(country.orEmpty())
+            if (!place.isNullOrBlank()) fields["place"] = JsonPrimitive(place.trim())
+        }
+        return postJson("/geotags", JsonObject(fields).toString()) { parsePlaceChange(it) }
+    }
+
+    /** Takes back a change of places that was made with [changePlaces]. A change that has been undone already gives nothing back. */
+    suspend fun undoPlaces(batchId: String): ApiResult<UndoResult> = postJson(
+        "/geotags/${batchId.encodeURLPathPart()}/undo",
+        "{}",
+        onStatus = { status -> if (status == 409) UndoResult(0, 0) else null },
+    ) { parseUndoResult(it) }
 
     suspend fun thumbnail(photoId: String, size: ThumbSize, fit: ThumbFit): ThumbnailResult {
         val reply = when (
@@ -145,6 +188,50 @@ class PhotoPackApi(private val http: HttpClient, private val session: Session) {
         Fetched.Failed(Problem.Unreachable)
     } catch (e: Exception) {
         Fetched.Failed(e.toProblem())
+    }
+
+    private suspend fun post(path: String, body: String): Fetched = try {
+        val response = http.post(base + path) {
+            header(HttpHeaders.Cookie, "id=${session.sid}")
+            session.synoToken?.let { header("X-SYNO-TOKEN", it) }
+            header(HttpHeaders.Accept, "application/json")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        Fetched.Reply(response.status.value, response.body<ByteArray>())
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        Fetched.Failed(Problem.Unreachable)
+    } catch (e: Exception) {
+        Fetched.Failed(e.toProblem())
+    }
+
+    /**
+     * Posts a JSON text and reads the JSON answer. [onStatus] may turn a status that is not a success into a result of its
+     * own (a change that has been undone already is not a failure).
+     */
+    private suspend fun <T> postJson(
+        path: String,
+        body: String,
+        onStatus: (Int) -> T? = { null },
+        read: (JsonElement) -> T?,
+    ): ApiResult<T> {
+        val reply = when (val fetched = post(path, body)) {
+            is Fetched.Failed -> return ApiResult.Failed(fetched.problem)
+            is Fetched.Reply -> fetched
+        }
+        onStatus(reply.status)?.let { return ApiResult.Ok(it) }
+        problemForStatus(reply.status)?.let { return ApiResult.Failed(it) }
+        val parsed = try {
+            Json.parseToJsonElement(reply.body.decodeToString())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return ApiResult.Failed(Problem.PhotoPackMissing) // not JSON at all: DSM answering for a path it does not know
+        }
+        if (parsed !is JsonObject && parsed !is JsonArray) return ApiResult.Failed(Problem.PhotoPackMissing)
+        val value = read(parsed)
+        return if (value != null) ApiResult.Ok(value) else ApiResult.Failed(Problem.ServerVersion)
     }
 
     /**

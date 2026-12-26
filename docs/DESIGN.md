@@ -65,3 +65,14 @@ The first version of the shell uses simple placeholders. Replace them when the o
 ## Page of a link placeholders
 
 - The four colours only, the system font, three columns with 4 px between (as the photo overview), pill buttons 44 px high (as the footer buttons), at most 1000 px wide (the large thumbnail). No logo, icons or scripts.
+
+## Geotags screen placeholders (requirements R61 and R66)
+
+Nothing here is new: every element is one the app already has, used in the same way, and each is a placeholder until the owner decides.
+
+- The screen is the frame of the burger menu's screens (back button and title at the top). Back goes one step up: from the photo picker to the photos of a place, from there to the list of places, and from the list out of the screen.
+- The list of places: one row per country, in brown text on cream: the name, and below it the number of photos and the dates of the oldest and the newest ("1234 photos · 2019-07-01 – 2019-07-20"); a line in the edge colour under each row. The last row is "No place": the photos that have no position, or a position at sea. No map, because a map needs picture tiles from an outside service.
+- The photos of a place: the photo overview of the Photos tab, in squares, with the marking of the Photos tab (hold a finger on a photo, then tap). Above it, two framed pills like the one that changes the view: the year (every tap goes to the next year, the newest first, then "All years") and, when the country has cities, the place ("All places" and then each city). The period is a year until the owner says how he wants to choose it.
+- Below the photos, the pills of the app (blue, cream text): "Select all", and, when photos are marked, "Set place", "Remove place" and "Reset place" (back to what the file says). After a change one line says how many photos were changed, and an "Undo" pill takes it back.
+- "Set place": the list of countries in brown text (the chosen one in blue), the text field of the login screen for the name of a place (optional), and the pills "Cancel" and "Save".
+- Colours: only the four of the app, and at most two in a block. Sizes: the app's own (16 dp at the edge, 44 dp pills, 40 dp framed pills, 12 dp and 8 dp between things).
