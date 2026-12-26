@@ -317,3 +317,82 @@ func TestAFolderThatPhotoPackMayNotReadIsRefusedWithWhatToDo(t *testing.T) {
 		t.Fatalf("nothing was attached, so nothing was read: %s", rec.Body)
 	}
 }
+
+// fakeReporter is a Scanner that says what the readings are doing.
+type fakeReporter struct{ states map[string]scan.State }
+
+func (fakeReporter) Queue(string) {}
+
+func (r fakeReporter) Statuses() []scan.Status {
+	var out []scan.Status
+	for id, st := range r.states {
+		out = append(out, scan.Status{FolderID: id, State: st})
+	}
+	return out
+}
+
+func TestAFolderThatIsBeingReadForTheFirstTimeSaysSo(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	st, err := store.Open(filepath.Join(tmp, "index.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	put := func(p string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, exiftest.JPEG(exiftest.Options{Date: "2024:05:06 07:08:09"}), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"first", "again", "idle"} {
+		root := filepath.Join(tmp, id)
+		put(filepath.Join(root, "a.jpg"))
+		if err := st.AddFolder(ctx, store.Folder{ID: id, Name: id, RootPath: root}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// "again" has been read to the end before, so its list is whole even while it is read once more.
+	real := scan.New(ctx, st)
+	real.Queue("again")
+	real.Wait()
+
+	grants := map[string]map[access.FolderID]access.Rights{"u": {"first": {Read: true}, "again": {Read: true}, "idle": {Read: true}}}
+	h := New(config.Config{DataDir: filepath.Join(tmp, "data")}, Deps{
+		Store:   st,
+		Scanner: fakeReporter{states: map[string]scan.State{"first": scan.Reading, "again": scan.Reading, "idle": scan.Done}},
+		Access:  access.Fake{Grants: grants},
+		Auth:    headerAuth{"u": {ID: "u", Name: "u"}},
+	}).Handler()
+	rec := get(h, "/api/v1/folders", "u")
+	var list []folderJSON
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 3 {
+		t.Fatalf("folders: %d %s", rec.Code, rec.Body)
+	}
+	reading := map[string]bool{}
+	for _, f := range list {
+		reading[f.ID] = f.Reading
+	}
+	if !reading["first"] || reading["again"] || reading["idle"] {
+		t.Fatalf("only the folder that is being read for the first time says so: %v", reading)
+	}
+}
+
+func TestAttachingAFolderSaysItsFirstReadingHasBegunAndLaterThatItIsDone(t *testing.T) {
+	fx := newAttach(t)
+	rec := post(fx.handler, "/api/v1/folders", "admin", attachBody("Photo", filepath.Join(fx.root, "photo")))
+	var created folderJSON
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil || !created.Reading {
+		t.Fatalf("attach: %d %s", rec.Code, rec.Body)
+	}
+	fx.scanner.Wait()
+	fx.grants["parent"][access.FolderID(created.ID)] = access.Rights{Read: true}
+	rec = get(fx.handler, "/api/v1/folders", "parent")
+	var list []folderJSON
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].Reading {
+		t.Fatalf("when the reading is done, the folder no longer says it is being read: %d %s", rec.Code, rec.Body)
+	}
+}

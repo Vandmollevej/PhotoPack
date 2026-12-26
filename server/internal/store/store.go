@@ -88,9 +88,11 @@ CREATE TABLE IF NOT EXISTS meta(
 );
 `
 
-// Open opens (and creates) the database file at path.
+// Open opens (and creates) the database file at path. It uses a write-ahead log, so that listing photos does not wait
+// for a scan that is saving what it finds, and the other way round. The index can always be made again from the
+// folders, so a commit that a power cut takes (synchronous NORMAL) costs nothing but a repeated reading.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -200,55 +202,117 @@ func (s *Store) Folder(ctx context.Context, id string) (Folder, error) {
 	return f, nil
 }
 
-// ReplaceFolderPhotos makes the index of a folder match items: new items are added, changed ones updated and
-// items that are no longer on disk are removed.
-func (s *Store) ReplaceFolderPhotos(ctx context.Context, folderID string, items []Photo) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	keep := make(map[string]bool, len(items))
-	for _, p := range items {
-		keep[p.ID] = true
-		var video any
-		if p.VideoPath != "" {
-			video = p.VideoPath
-		}
-		_, err := tx.ExecContext(ctx, `
+const upsertPhoto = `
 INSERT INTO photos(id, folder_id, rel_path, video_path, media, taken_at, width, height, size, mtime)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   rel_path = excluded.rel_path, video_path = excluded.video_path, media = excluded.media,
   taken_at = excluded.taken_at, width = excluded.width, height = excluded.height,
-  size = excluded.size, mtime = excluded.mtime`,
-			p.ID, folderID, p.RelPath, video, p.Media, p.TakenAt.Unix(), p.Width, p.Height, p.Size, p.ModTime.Unix())
-		if err != nil {
+  size = excluded.size, mtime = excluded.mtime`
+
+// saveInTx adds or updates items. Each goes in the folder that folderID names, or, when that is empty, in the one that
+// the item itself says.
+func saveInTx(ctx context.Context, tx *sql.Tx, folderID string, items []Photo) error {
+	stmt, err := tx.PrepareContext(ctx, upsertPhoto)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, p := range items {
+		var video any
+		if p.VideoPath != "" {
+			video = p.VideoPath
+		}
+		fid := folderID
+		if fid == "" {
+			fid = p.FolderID
+		}
+		if _, err := stmt.ExecContext(ctx, p.ID, fid, p.RelPath, video, p.Media, p.TakenAt.Unix(), p.Width, p.Height, p.Size, p.ModTime.Unix()); err != nil {
 			return err
 		}
 	}
+	return nil
+}
 
+// removeOtherInTx removes the items of a folder that keep does not say yes to. It returns how many it removed.
+func removeOtherInTx(ctx context.Context, tx *sql.Tx, folderID string, keep func(id string) bool) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM photos WHERE folder_id = ?`, folderID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var stale []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
-		if !keep[id] {
+		if !keep(id) {
 			stale = append(stale, id)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
 	}
 	rows.Close()
 	for _, id := range stale {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM photos WHERE id = ?`, id); err != nil {
-			return err
+			return 0, err
 		}
+	}
+	return len(stale), nil
+}
+
+// SavePhotos adds new items and updates changed ones, in one transaction, and removes nothing. A scan hands over what
+// it finds a few items at a time, so that photos can be listed while a big folder is still being read.
+func (s *Store) SavePhotos(ctx context.Context, items []Photo) error {
+	if len(items) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := saveInTx(ctx, tx, "", items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RemoveOtherPhotos removes the items of a folder whose ids are not in keep: the files that are no longer there. It
+// returns how many it removed. A scan calls it when it has read the whole folder, and not before.
+func (s *Store) RemoveOtherPhotos(ctx context.Context, folderID string, keep map[string]struct{}) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	n, err := removeOtherInTx(ctx, tx, folderID, func(id string) bool { _, ok := keep[id]; return ok })
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// ReplaceFolderPhotos makes the index of a folder match items: new items are added, changed ones updated and
+// items that are no longer on disk are removed, all in one transaction.
+func (s *Store) ReplaceFolderPhotos(ctx context.Context, folderID string, items []Photo) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := saveInTx(ctx, tx, folderID, items); err != nil {
+		return err
+	}
+	keep := make(map[string]bool, len(items))
+	for _, p := range items {
+		keep[p.ID] = true
+	}
+	if _, err := removeOtherInTx(ctx, tx, folderID, func(id string) bool { return keep[id] }); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

@@ -157,9 +157,11 @@ paths:
       summary: How the reading of each attached folder went (administrators only)
       description: |
         For every attached folder that has been asked for: whether it is waiting, being read, done or failed, how many
-        photos the last finished reading found, how many of them it had to read from the file and how many it kept from
-        the reading before (a folder that has not changed is not read again), how many sub-folders it could not read, how
-        long it took, and why it failed. A folder that cannot be read otherwise only shows as photos that never come.
+        photos the reading has found (so far, while it is being read, or in all when it is done), how many of them it had
+        to read from the file and how many it kept from the reading before (a folder that has not changed is not read
+        again), how many sub-folders it could not read, how long it took, and why it failed. A reading saves what it
+        finds as it goes, so the photos of a big folder can be listed while the reading is still going on. A folder that
+        cannot be read otherwise only shows as photos that never come.
       responses:
         "200":
           description: One entry per folder, ordered by folder id. Empty when no folder has been read yet.
@@ -611,6 +613,7 @@ components:
           enum: [shared, personal, public]
         parent_id: { type: string, nullable: true }
         rights: { $ref: "#/components/schemas/Rights" }
+        reading: { type: boolean, description: "True while the first reading of the folder is not done. Photos are listed as they are found, so more will come; an app can say so instead of showing an unfinished library as if it were whole. Absent when false." }
     ScanStatus:
       type: object
       required: [folder_id, name, state, items, read, reused, unreadable, seconds]
@@ -620,12 +623,12 @@ components:
         state:
           type: string
           enum: [waiting, reading, done, failed]
-        items: { type: integer, description: "What the last finished reading found." }
+        items: { type: integer, description: "What the reading has found so far, or all of it when it is done." }
         read: { type: integer, description: "Of those, how many were new or changed and so read from the file." }
         reused: { type: integer, description: "And how many were unchanged and so not read again." }
         unreadable: { type: integer, description: "Sub-folders that could not be read, whose photos are missing." }
         started_at: { type: string, format: date-time, description: "When the reading that is running, or the last one, began." }
-        seconds: { type: number, description: "How long the last reading took, finished or not." }
+        seconds: { type: number, description: "How long the reading has taken so far, or took in all." }
         error: { type: string, description: "Why the last reading failed. Absent unless it did." }
     Photo:
       type: object
