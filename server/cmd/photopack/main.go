@@ -17,6 +17,7 @@ import (
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
 	"github.com/Vandmollevej/PhotoPack/server/internal/dsm"
+	"github.com/Vandmollevej/PhotoPack/server/internal/geo"
 	"github.com/Vandmollevej/PhotoPack/server/internal/httpapi"
 	"github.com/Vandmollevej/PhotoPack/server/internal/scan"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
@@ -49,6 +50,13 @@ func main() {
 
 	// Every attached folder is read now and again at an interval, in the background.
 	scanner := scan.New(ctx, st)
+	// The country and the city of every position are made on the NAS, from data inside the program (package geo): a
+	// position never leaves it.
+	if places, err := geo.Default(); err != nil {
+		log.Printf("places: off, because the geography data could not be read: %v", err)
+	} else {
+		scanner.SetPlaces(places, geo.Version)
+	}
 	go scanner.Run(cfg.ScanInterval)
 
 	// Who is calling, and what that person may do, is asked of DSM on this NAS (see docs/OPEN-DECISIONS.md). Without DSM's

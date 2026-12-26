@@ -28,6 +28,10 @@ Work in progress. Nothing is released yet.
 - Tools for naming, with a log and rollback.
 - Optional face recognition that learns from your choices.
 
+## Data
+
+PhotoPack finds the country and the city of a picture on your own NAS, from the position in the picture, and sends the position nowhere. For that it carries two public data sets: the country borders of [Natural Earth](https://www.naturalearthdata.com/) (public domain) and the cities with 5000 or more inhabitants of [GeoNames](https://www.geonames.org/) (licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
