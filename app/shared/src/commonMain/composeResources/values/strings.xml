@@ -13,7 +13,6 @@
     <string name="geotags_no_place">No place</string>
     <string name="geotags_count_one">1 photo</string>
     <string name="geotags_count_many">%1$s photos</string>
-    <string name="geotags_all_years">All years</string>
     <string name="geotags_select_all">Select all</string>
     <string name="geotags_marked">%1$s marked</string>
     <string name="geotags_set_place">Set place</string>
@@ -29,6 +28,15 @@
     <string name="geotags_changed_many">The place of %1$s photos was changed.</string>
     <string name="geotags_not_changed">%1$s photos could not be changed. You may not be allowed to change them.</string>
     <string name="geotags_loading_photos">Loading photos…</string>
+    <string name="geotags_all_time">All time</string>
+    <string name="geotags_ok">OK</string>
+    <string name="geotags_search_city">Search a city</string>
+    <string name="geotags_no_city">No city found.</string>
+    <string name="geotags_write_files">Also write the place into the photo files</string>
+    <string name="geotags_write_hint">Only JPEG files are changed, and only where PhotoPack is allowed to write.</string>
+    <string name="geotags_written_one">1 photo file was written.</string>
+    <string name="geotags_written_many">%1$s photo files were written.</string>
+    <string name="geotags_not_written">%1$s photo files could not be written. PhotoPack may not be allowed to write in the folder, or they are not JPEG files.</string>
     <string name="menu_people">People</string>
     <string name="menu_face_training">Face training</string>
     <string name="people_loading">Looking for people…</string>
