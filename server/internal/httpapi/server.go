@@ -9,10 +9,13 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/access"
 	"github.com/Vandmollevej/PhotoPack/server/internal/config"
+	"github.com/Vandmollevej/PhotoPack/server/internal/ratelimit"
+	"github.com/Vandmollevej/PhotoPack/server/internal/shares"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 	"github.com/Vandmollevej/PhotoPack/server/internal/version"
 )
@@ -33,6 +36,10 @@ type Deps struct {
 	Access  access.Provider
 	Auth    Authenticator
 	Scanner Scanner // may be nil: attaching a folder then does not start a scan
+	// Shares may be nil: nothing can then be shared.
+	Shares    *shares.Service
+	Directory Directory
+	Now       func() time.Time // the clock of sharing (default time.Now)
 }
 
 // Server holds the dependencies of the HTTP handlers.
@@ -45,6 +52,12 @@ type Server struct {
 	warmSem    chan struct{}       // the one place for making thumbnails ahead of time, next to the ones for the app
 	warmPace   float64             // how long the warmer rests after a job, as a part of how long the job took
 	warmFailed map[string]struct{} // the thumbnails that could not be made (only the warmer looks at it)
+	now        func() time.Time
+	zipSem     chan struct{} // limits how many zip files are sent at the same time
+	keyMu      sync.Mutex
+	key        []byte // signs the cookie of a protected link
+	// Limits on what can be tried (see package ratelimit).
+	visitLimit, missLimit, passwordLimit, passwordIPLimit, createLimit *ratelimit.Limiter
 }
 
 // maxThumbJobs is how many pictures may be decoded at once: decoding a large photo uses a lot of memory.
@@ -59,6 +72,16 @@ func New(cfg config.Config, deps Deps) *Server {
 	if cfg.DataDir != "" {
 		s.thumbDir = filepath.Join(cfg.DataDir, "thumbs")
 	}
+	s.now = deps.Now
+	if s.now == nil {
+		s.now = time.Now
+	}
+	s.zipSem = make(chan struct{}, 2)
+	s.visitLimit = ratelimit.New(600, 100*time.Millisecond, s.now)
+	s.missLimit = ratelimit.New(20, time.Minute, s.now)
+	s.passwordLimit = ratelimit.New(5, 3*time.Minute, s.now)
+	s.passwordIPLimit = ratelimit.New(10, time.Minute, s.now)
+	s.createLimit = ratelimit.New(20, 10*time.Second, s.now)
 	return s
 }
 
@@ -82,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", s.withUser(s.thumbnail))
 	mux.HandleFunc("GET /api/v1/photos/{id}/original", s.withUser(s.original))
 	mux.HandleFunc("GET /api/v1/photos/{id}/live", s.withUser(s.live))
+	s.shareRoutes(mux)
 	return secureHeaders(mux)
 }
 
@@ -91,6 +115,7 @@ func secureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }

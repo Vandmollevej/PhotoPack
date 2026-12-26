@@ -61,3 +61,7 @@ The first version of the shell uses simple placeholders. Replace them when the o
 - When something goes wrong (the server cannot be reached, PhotoPack is not installed or not running on the NAS, the web server of DSM turns the phone away, the package and the app are of different versions, DSM could not check the login), the Photos tab says what in one plain brown sentence in the middle, and has the pill button "Try again" below it. The sentence is never empty and never looks like a library without photos, and it holds no number or technical word. The same sentence and button are shown while PhotoPack is still reading a folder for the first time (the server says `reading` on the folder): in the middle when no photo has come yet, and above the photos that have, as for any failure after photos.
 - When the failure comes after photos have already arrived, they stay, and the same sentence and button are shown above them, to the left of the view button.
 - The buttons use the pill of the footer buttons (blue, cream text), as the login button does. Nothing new in colour, size or shape.
+
+## Page of a link placeholders
+
+- The four colours only, the system font, three columns with 4 px between (as the photo overview), pill buttons 44 px high (as the footer buttons), at most 1000 px wide (the large thumbnail). No logo, icons or scripts.
