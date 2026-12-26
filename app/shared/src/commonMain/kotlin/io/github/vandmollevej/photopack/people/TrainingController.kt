@@ -169,6 +169,9 @@ class TrainingController(
         scope.launch { source.reject(item.personId, suggestion.personId) }
     }
 
+    /** "This face is not the same person as the rest": it leaves the group, and the group is asked about again without it. */
+    fun takeOut(faceId: String) = answer { source.unassign(faceId) }
+
     /** "I do not know": the group is left alone for a day. */
     fun skip() = answer { item -> source.skip(item.personId) }
 

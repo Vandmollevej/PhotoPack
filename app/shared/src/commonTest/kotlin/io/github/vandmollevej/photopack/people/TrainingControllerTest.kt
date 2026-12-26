@@ -134,6 +134,21 @@ class TrainingControllerTest {
     }
 
     @Test
+    fun aFaceThatIsNotTheSamePersonIsTakenOutAndTheGroupIsAskedAboutAgainWithoutIt() = runTest {
+        val source = fakeWith(group("g1", faces = listOf("f-a", "f-b", "f-c")), group("g2"))
+        val controller = TrainingController(source, this)
+        controller.start()
+        runCurrent()
+        controller.takeOut("f-b")
+        runCurrent()
+        assertTrue("unassign:f-b" in source.calls)
+        assertEquals("g1", controller.state.value.item?.personId)
+        assertEquals(listOf("f-a", "f-c"), controller.state.value.item?.faceIds)
+        assertEquals(2, controller.state.value.item?.faces)
+        assertFalse(controller.state.value.busy)
+    }
+
+    @Test
     fun whenNothingIsLeftItSaysSo() = runTest {
         val source = fakeWith(group("g1"))
         val controller = TrainingController(source, this)

@@ -1,5 +1,6 @@
 package io.github.vandmollevej.photopack.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.vandmollevej.photopack.net.Problem
@@ -45,6 +49,8 @@ import io.github.vandmollevej.photopack.resources.training_name_hint
 import io.github.vandmollevej.photopack.resources.training_not_a_face
 import io.github.vandmollevej.photopack.resources.training_not_this
 import io.github.vandmollevej.photopack.resources.training_save
+import io.github.vandmollevej.photopack.resources.training_take_out
+import io.github.vandmollevej.photopack.resources.training_take_out_hint
 import io.github.vandmollevej.photopack.resources.training_skip
 import io.github.vandmollevej.photopack.theme.PhotoPackColors
 import org.jetbrains.compose.resources.stringResource
@@ -112,9 +118,20 @@ private fun Question(state: TrainingState, item: TrainingItem, faces: FaceImageL
         }
         // The other faces of the group, so the user sees that they are one person.
         if (item.faceIds.size > 1) {
+            val takeOutLabel = stringResource(Res.string.training_take_out)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                item.faceIds.drop(1).forEach { id -> FaceCircle(id, faces, Modifier.size(CircleSize)) }
+                item.faceIds.drop(1).forEach { id ->
+                    FaceCircle(
+                        id,
+                        faces,
+                        Modifier
+                            .size(CircleSize)
+                            .semantics { contentDescription = takeOutLabel }
+                            .clickable(enabled = canAnswer, role = Role.Button) { controller.takeOut(id) },
+                    )
+                }
             }
+            Text(stringResource(Res.string.training_take_out_hint), color = PhotoPackColors.Brown, textAlign = TextAlign.Center)
         }
         Text(stringResource(Res.string.people_who_is_this), color = PhotoPackColors.Brown)
         Text(stringResource(Res.string.people_photos_count, item.photos), color = PhotoPackColors.Brown)

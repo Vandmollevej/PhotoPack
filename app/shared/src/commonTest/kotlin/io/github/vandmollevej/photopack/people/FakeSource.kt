@@ -95,7 +95,12 @@ internal class FakeSource : PeopleSource {
 
     override suspend fun unassign(faceId: String): PeopleResult<Unit> {
         calls += "unassign:$faceId"
-        return answerReply()
+        val reply = answerReply()
+        if (reply is PeopleResult.Ok) {
+            // The face leaves its group, and the group goes on without it.
+            queue = queue.map { it.copy(faceIds = it.faceIds - faceId, faces = it.faces - (if (faceId in it.faceIds) 1 else 0)) }.toMutableList()
+        }
+        return reply
     }
 
     override suspend fun ignore(faceId: String): PeopleResult<Unit> {
