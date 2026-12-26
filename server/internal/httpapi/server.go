@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -73,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/directories", s.withUser(s.directories))
 	mux.HandleFunc("GET /api/v1/admin/scans", s.withUser(s.scans))
 	mux.HandleFunc("GET /api/v1/photos", s.withUser(s.photos))
+	mux.HandleFunc("GET /api/v1/places", s.withUser(s.places))
 	mux.HandleFunc("GET /api/v1/photos/{id}", s.withUser(s.photo))
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", s.withUser(s.thumbnail))
 	mux.HandleFunc("GET /api/v1/photos/{id}/original", s.withUser(s.original))
@@ -153,6 +155,11 @@ type photoJSON struct {
 	Favorite   bool     `json:"favorite"`
 	Tags       []string `json:"tags"`
 	Synced     bool     `json:"synced"`
+	// Where the photo is: the country (ISO 3166-1 alpha-2), the city or place, and where it was taken when that is known.
+	Country   string   `json:"country,omitempty"`
+	Place     string   `json:"place,omitempty"`
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
 }
 
 func toPhotoJSON(p store.Photo) photoJSON {
@@ -161,6 +168,31 @@ func toPhotoJSON(p store.Photo) photoJSON {
 		TakenAt: p.TakenAt.UTC().Format(time.RFC3339), Media: p.Media,
 		Width: p.Width, Height: p.Height, Tags: []string{}, Synced: true,
 	}
+}
+
+// photosJSON turns photos into their answers, with where each one is.
+func (s *Server) photosJSON(ctx context.Context, items []store.Photo) ([]photoJSON, error) {
+	ids := make([]string, len(items))
+	for i, p := range items {
+		ids[i] = p.ID
+	}
+	places, err := s.deps.Store.PlacesOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]photoJSON, 0, len(items))
+	for _, p := range items {
+		j := toPhotoJSON(p)
+		if place, ok := places[p.ID]; ok {
+			j.Country, j.Place = place.Country, place.Place
+			if place.HasPosition {
+				lat, lon := place.Latitude, place.Longitude
+				j.Latitude, j.Longitude = &lat, &lon
+			}
+		}
+		out = append(out, j)
+	}
+	return out, nil
 }
 
 type userJSON struct {
@@ -262,6 +294,10 @@ func (s *Server) photos(w http.ResponseWriter, r *http.Request, u access.User) {
 		}
 		query.Limit = n
 	}
+	if msg := placeFilter(q, &query); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
 
 	items, next, err := s.deps.Store.ListPhotos(r.Context(), query)
 	if errors.Is(err, store.ErrBadCursor) {
@@ -272,9 +308,10 @@ func (s *Server) photos(w http.ResponseWriter, r *http.Request, u access.User) {
 		writeError(w, http.StatusInternalServerError, "could not list photos")
 		return
 	}
-	out := make([]photoJSON, 0, len(items))
-	for _, p := range items {
-		out = append(out, toPhotoJSON(p))
+	out, err := s.photosJSON(r.Context(), items)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list photos")
+		return
 	}
 	resp := map[string]any{"items": out}
 	if next != "" {
@@ -288,7 +325,12 @@ func (s *Server) photo(w http.ResponseWriter, r *http.Request, u access.User) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, toPhotoJSON(p))
+	out, err := s.photosJSON(r.Context(), []store.Photo{p})
+	if err != nil || len(out) != 1 {
+		writeError(w, http.StatusInternalServerError, "could not read the photo")
+		return
+	}
+	writeJSON(w, http.StatusOK, out[0])
 }
 
 // readable finds the photo and its folder and checks that the user may read it. On failure it has already answered.

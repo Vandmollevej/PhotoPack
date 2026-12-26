@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS photo_geo(
   geo_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS photo_geo_country ON photo_geo(country, place);
+
+-- photo_place is where each photo is, as PhotoPack says it. Everything that lists photos by place reads it, and nothing
+-- else, so that what decides the place is in one spot. The view is made again each time the index is opened.
+DROP VIEW IF EXISTS photo_place;
+CREATE VIEW photo_place AS
+SELECT photo_id, country, place, lat, lon FROM photo_geo;
 `
 
 // Position is where a photo was taken, as its file says, in degrees (north and east are positive).

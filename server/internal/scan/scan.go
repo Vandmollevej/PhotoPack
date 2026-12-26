@@ -55,6 +55,9 @@ type Scanner struct {
 
 	opt        indexer.Options                  // how often a reading saves what it has found (the defaults do for the NAS)
 	afterBatch func(folderID string, saved int) // for tests: called after each batch has been saved
+
+	places        Places // makes the country and the city of a position; nil means that no place is made
+	placesVersion int    // the version of the data that places is made from
 }
 
 type job struct {
@@ -212,6 +215,11 @@ func (s *Scanner) scanOnce(folderID string) {
 			_ = s.store.SetMeta(s.ctx, versionKey(folderID), "")
 			return err
 		}
+		// The places of the new positions are made at once, so that the photos can be listed by place while a big folder is
+		// still being read. If it fails, the pass at the end of the reading makes them.
+		if err := s.savePlaces(batch); err != nil {
+			s.logf("scan: %q: the places could not be saved: %v", folder.Name, err)
+		}
 		s.update(folderID, func(st *Status) {
 			st.Items, st.Read, st.Reused, st.Unreadable = p.Items, p.Read, p.Reused, p.Unreadable
 			st.Seconds = time.Since(started).Seconds()
@@ -253,6 +261,7 @@ func (s *Scanner) scanOnce(folderID string) {
 	if err := s.store.SetMeta(s.ctx, versionKey(folder.ID), version); err != nil {
 		s.logf("scan: could not note the version of %q: %v", folder.Name, err)
 	}
+	s.lookUpPlaces(folder.Name)
 	took := time.Since(started)
 	s.update(folderID, func(st *Status) {
 		st.State, st.Items, st.Read, st.Reused, st.Unreadable = Done, found.Items, found.Read, found.Reused, found.Unreadable

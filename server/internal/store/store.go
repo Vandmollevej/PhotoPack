@@ -58,6 +58,11 @@ type Query struct {
 	From, To  time.Time // From is included and To is excluded; zero means open
 	Cursor    string    // from the previous page
 	Limit     int       // 1..500, default 100
+
+	// Only the photos in a country (ISO 3166-1 alpha-2) and, with Place, in a place in that country; or, with NoPlace,
+	// only the photos that are in no country. NoPlace and Country are not used together.
+	Country, Place string
+	NoPlace        bool
 }
 
 // Store is the photo index.
@@ -375,6 +380,20 @@ func (s *Store) ListPhotos(ctx context.Context, q Query) ([]Photo, string, error
 		where = append(where, "taken_at < ?")
 		args = append(args, q.To.Unix())
 	}
+	from := "photos"
+	if q.Country != "" || q.NoPlace {
+		from = "photos LEFT JOIN photo_place ON photo_place.photo_id = photos.id"
+		if q.NoPlace {
+			where = append(where, "photo_place.country IS NULL")
+		} else {
+			where = append(where, "photo_place.country = ?")
+			args = append(args, q.Country)
+			if q.Place != "" {
+				where = append(where, "photo_place.place = ?")
+				args = append(args, q.Place)
+			}
+		}
+	}
 	if q.Cursor != "" {
 		at, id, err := decodeCursor(q.Cursor)
 		if err != nil {
@@ -386,7 +405,7 @@ func (s *Store) ListPhotos(ctx context.Context, q Query) ([]Photo, string, error
 	args = append(args, limit+1)
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+photoColumns+` FROM photos WHERE `+strings.Join(where, " AND ")+` ORDER BY taken_at DESC, id DESC LIMIT ?`, args...)
+		`SELECT `+photoColumns+` FROM `+from+` WHERE `+strings.Join(where, " AND ")+` ORDER BY taken_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, "", err
 	}
