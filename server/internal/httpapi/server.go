@@ -130,6 +130,8 @@ type folderJSON struct {
 	Name   string     `json:"name"`
 	Kind   string     `json:"kind"`
 	Rights rightsJSON `json:"rights"`
+	// Reading is true while the first reading of the folder is not done: photos show as they are found, so more will come.
+	Reading bool `json:"reading,omitempty"`
 }
 
 type photoJSON struct {
@@ -199,6 +201,7 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request, u access.User) 
 		writeError(w, http.StatusInternalServerError, "could not list folders")
 		return
 	}
+	s.markReading(r.Context(), out)
 	writeJSON(w, http.StatusOK, out)
 }
 

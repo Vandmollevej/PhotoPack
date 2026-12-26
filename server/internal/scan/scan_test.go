@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Vandmollevej/PhotoPack/server/internal/exif/exiftest"
+	"github.com/Vandmollevej/PhotoPack/server/internal/indexer"
 	"github.com/Vandmollevej/PhotoPack/server/internal/store"
 )
 
@@ -282,8 +284,8 @@ func TestTheStatusSaysHowEachReadingWent(t *testing.T) {
 	}
 	f.scan()
 	st = onlyStatus(t, f.sc)
-	if st.State != Failed || !strings.Contains(st.Error, "could not be read") || st.Items != 2 {
-		t.Fatalf("a folder that is gone is a failure: %+v", st)
+	if st.State != Failed || !strings.Contains(st.Error, "could not be read") || st.Items != 0 {
+		t.Fatalf("a folder that is gone is a failure, and the numbers are those of that reading: %+v", st)
 	}
 
 	// Back again with something in it: done again, and the error is gone.
@@ -304,8 +306,11 @@ func TestAFolderThatLooksEmptyButHadPhotosIsSaidToHaveFailed(t *testing.T) {
 	}
 	f.scan()
 	st := onlyStatus(t, f.sc)
-	if st.State != Failed || !strings.Contains(st.Error, "looks empty") || st.Items != 1 {
+	if st.State != Failed || !strings.Contains(st.Error, "looks empty") || st.Items != 0 {
 		t.Fatalf("an empty-looking folder is said to have failed, with the index as it was: %+v", st)
+	}
+	if n, _ := f.st.CountPhotos(f.ctx, "f1"); n != 1 {
+		t.Fatalf("the index is left as it was: %d", n)
 	}
 }
 
@@ -321,5 +326,152 @@ func TestAFolderThatIsQueuedIsWaiting(t *testing.T) {
 	f.sc.Wait()
 	if st := onlyStatus(t, f.sc); st.State != Done || st.Items != 1 {
 		t.Fatalf("and then it is done: %+v", st)
+	}
+}
+
+func TestPhotosAreListedWhileTheFirstReadingIsStillGoing(t *testing.T) {
+	f := newFixture(t)
+	f.sc.opt = indexer.Options{BatchSize: 1}
+	for _, n := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		f.put(n, "2024:05:06 07:08:09", mtime)
+	}
+	var counts, found []int
+	f.sc.afterBatch = func(id string, _ int) {
+		n, _ := f.st.CountPhotos(f.ctx, id)
+		counts = append(counts, n)
+		st := f.sc.Statuses()[0]
+		found = append(found, st.Items)
+		if st.State != Reading {
+			t.Errorf("while the reading goes on its state is reading: %+v", st)
+		}
+	}
+	f.scan()
+	if len(counts) < 3 || counts[0] != 1 || counts[len(counts)-1] != 3 {
+		t.Fatalf("the first photo is in the index while the other two are still being read, and at the end all three are: %v", counts)
+	}
+	for i := 1; i < len(counts); i++ {
+		if counts[i] < counts[i-1] || found[i] < found[i-1] {
+			t.Fatalf("what is saved and what the status says only grow: %v %v", counts, found)
+		}
+	}
+	if found[0] != 1 {
+		t.Fatalf("the status says how far the reading has come: %v", found)
+	}
+	if st := onlyStatus(t, f.sc); st.State != Done || st.Items != 3 || st.Read != 3 {
+		t.Fatalf("and when it is done: %+v", st)
+	}
+}
+
+func TestAnUnchangedFolderIsNotWrittenAgain(t *testing.T) {
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	f.put("b.jpg", "2024:05:06 07:08:10", mtime)
+	f.scan()
+	var saved []int
+	f.sc.afterBatch = func(_ string, n int) { saved = append(saved, n) }
+	f.scan()
+	if len(saved) == 0 {
+		t.Fatal("a reading always says how far it came, at least at the end")
+	}
+	for _, n := range saved {
+		if n != 0 {
+			t.Fatalf("nothing changed, so nothing is written: %v", saved)
+		}
+	}
+	if st := onlyStatus(t, f.sc); st.Read != 0 || st.Reused != 2 || st.Items != 2 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestFilesThatAreGoneAreRemovedOnlyWhenTheWholeFolderHasBeenRead(t *testing.T) {
+	f := newFixture(t)
+	for _, n := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		f.put(n, "2024:05:06 07:08:09", mtime)
+	}
+	f.scan()
+	if err := os.Remove(filepath.Join(f.root, "b.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	var during []int
+	f.sc.afterBatch = func(id string, _ int) {
+		n, _ := f.st.CountPhotos(f.ctx, id)
+		during = append(during, n)
+	}
+	f.scan()
+	for _, n := range during {
+		if n != 3 {
+			t.Fatalf("nothing is removed before the whole folder has been read: %v", during)
+		}
+	}
+	if got := strings.Join(f.names(), ","); got != "a.jpg,c.jpg" {
+		t.Fatalf("and then the gone file is removed: %s", got)
+	}
+}
+
+func TestAReadingThatStopsKeepsWhatItHasSavedAndRemovesNothing(t *testing.T) {
+	f := newFixture(t)
+	for _, n := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		f.put(n, "2024:05:06 07:08:09", mtime)
+	}
+	f.scan()
+	// c is gone and two new files have come. The reading is stopped after the first batch.
+	if err := os.Remove(filepath.Join(f.root, "c.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	f.put("d.jpg", "2024:05:06 07:08:10", mtime)
+	f.put("e.jpg", "2024:05:06 07:08:11", mtime)
+	f.sc.opt = indexer.Options{BatchSize: 1}
+	f.sc.afterBatch = func(string, int) { f.cancel() }
+	f.scan()
+	got, err := f.st.FolderPhotos(context.Background(), "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["c.jpg"]; !ok {
+		t.Fatalf("nothing is removed by a reading that did not get to the end: %v", got)
+	}
+	if _, ok := got["d.jpg"]; !ok || len(got) < 4 {
+		t.Fatalf("what the reading had saved before it stopped stays: %v", got)
+	}
+	if st := onlyStatus(t, f.sc); st.State != Failed {
+		t.Fatalf("a reading that stopped is a failure: %+v", st)
+	}
+}
+
+func TestASubFolderThatCannotBeReadKeepsItsPhotosInTheIndex(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("file permissions do not stop this user")
+	}
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	f.put("locked/b.jpg", "2024:05:06 07:08:10", mtime)
+	f.scan()
+	locked := filepath.Join(f.root, "locked")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	f.scan()
+	st := onlyStatus(t, f.sc)
+	if st.State != Done || st.Unreadable != 1 || st.Items != 1 {
+		t.Fatalf("the reading is done, and says that one sub-folder could not be read: %+v", st)
+	}
+	if got := strings.Join(f.names(), ","); got != "a.jpg,locked/b.jpg" {
+		t.Fatalf("what is in the folder that could not be read is not known, so it stays: %s", got)
+	}
+	if !strings.Contains(f.log(), "nothing is removed") {
+		t.Fatalf("the log says why:\n%s", f.log())
+	}
+}
+
+func TestAFolderHasBeenReadOnlyWhenAReadingHasBeenDone(t *testing.T) {
+	f := newFixture(t)
+	f.put("a.jpg", "2024:05:06 07:08:09", mtime)
+	if read, err := HasBeenRead(f.ctx, f.st, "f1"); err != nil || read {
+		t.Fatalf("before any reading: %v %v", read, err)
+	}
+	f.scan()
+	if read, err := HasBeenRead(f.ctx, f.st, "f1"); err != nil || !read {
+		t.Fatalf("after a reading: %v %v", read, err)
 	}
 }

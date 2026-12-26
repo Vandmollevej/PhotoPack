@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -111,7 +112,8 @@ func (s *Server) attachFolder(w http.ResponseWriter, r *http.Request, u access.U
 	}
 	writeJSON(w, http.StatusCreated, folderJSON{
 		ID: f.ID, Name: f.Name, Kind: "shared",
-		Rights: rightsJSON{Read: rights.Read, Upload: rights.Upload, Delete: rights.Delete, Share: rights.Share},
+		Rights:  rightsJSON{Read: rights.Read, Upload: rights.Upload, Delete: rights.Delete, Share: rights.Share},
+		Reading: s.deps.Scanner != nil, // its first reading has just been queued
 	})
 }
 
@@ -178,6 +180,29 @@ type scanJSON struct {
 	StartedAt  string  `json:"started_at,omitempty"`
 	Seconds    float64 `json:"seconds"`
 	Error      string  `json:"error,omitempty"`
+}
+
+// markReading sets Reading on the folders that are being read for the first time: the list of their photos is still
+// growing, and an app can say so instead of showing an unfinished library as if it were whole.
+func (s *Server) markReading(ctx context.Context, folders []folderJSON) {
+	reporter, ok := s.deps.Scanner.(ScanReporter)
+	if !ok {
+		return
+	}
+	going := map[string]bool{}
+	for _, st := range reporter.Statuses() {
+		if st.State == scan.Waiting || st.State == scan.Reading {
+			going[st.FolderID] = true
+		}
+	}
+	for i := range folders {
+		if !going[folders[i].ID] {
+			continue
+		}
+		if read, err := scan.HasBeenRead(ctx, s.deps.Store, folders[i].ID); err == nil && !read {
+			folders[i].Reading = true
+		}
+	}
 }
 
 // scans tells an administrator how the reading of each attached folder went: whether it is waiting, being read, done
